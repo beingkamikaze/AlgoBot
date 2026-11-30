@@ -143,6 +143,14 @@ version did worse, four of six losing money: shorting gold in its 2003-2025 rise
 rules show +0.29R to +2.0R a trade, but that is gold's own rise, not timing. The swap matters as much as the rule: it took about 5
 points a year off holding gold this way, about $9,100 on 28 ounces held since 2003. No Lab test spent: nothing beat the benchmark.
 
+**Macro filters on the three intraday strategies (30 Nov 2026, research only, `global_markets/macro_filter.py`).** FRED daily series
+(`data/fred.py`): the 10-year real yield (DFII10), the 10-year yield (DGS10) and the Fed's broad dollar index (DTWEXBGS), using only
+values dated two days before each trade. Four filters fixed before the first run, applied to the strategies' research trades as they
+are: buys only while real yields fell over 20 published days (sells only while they rose), the same with the dollar, both together,
+and gold's own 12-month trend. **All 12 filtered versions still lose after costs.** The dollar filter helped a little in two
+(Asian breakout -0.30R to -0.23R a trade, New York open range -0.057R to -0.040R, and hurt the failed break, -0.056R to -0.080R); the others
+were mixed; nothing reached zero. The same series now go to the gold agent as background facts (`facts.macro`, refreshed twice a day).
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a
