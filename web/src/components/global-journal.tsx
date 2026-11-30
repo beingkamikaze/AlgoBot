@@ -88,9 +88,10 @@ export function TradeJournalView({ trade }: { trade: GlobalTrade }) {
 
   const card = trade.entry_context?.card;
   return (
-    <div className="grid gap-4 px-3 py-3 lg:grid-cols-2">
-      <div>{card ? <WhyCard card={card} compact /> : <p className="text-xs text-muted">No card: this trade was made before why cards existed.</p>}</div>
-      <div className="space-y-2 text-[12.5px]">
+    // it sits in a table cell, which does not wrap text: wrap here, and let each column shrink to its half
+    <div className="grid gap-x-6 gap-y-4 px-3 py-3 whitespace-normal break-words lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="min-w-0">{card ? <WhyCard card={card} compact /> : <p className="text-xs text-muted">No card: this trade was made before why cards existed.</p>}</div>
+      <div className="min-w-0 space-y-2 text-[12.5px] lg:border-l lg:border-line lg:pl-6">
         <div className="flex items-center gap-2">
           <span className="eyebrow">Post-mortem</span>
           {j?.ai_model && <Badge title={j.ai_model === "template" ? "The plain version: no model, or the model's reply failed the number check" : "Written by the model from the facts only"}>{j.ai_model === "template" ? "plain" : j.ai_model}</Badge>}
