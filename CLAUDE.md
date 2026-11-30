@@ -4,7 +4,7 @@ NSE intraday trading app: stocks, Nifty / Bank Nifty futures and options, and F&
 Zerodha Kite is built but off. Read `USER_GUIDE.md` (what each screen does), `README.md` (setup, status by phase) and
 `IMPLEMENTATION_GUIDE.md` (original design) as needed.
 
-XAUUSD is the current focus, as a separate setup in `backend/app/global_markets/` with its own strategies (`XAUUSD_PLAN.md`).
+XAUUSD is the current focus, as a separate setup in `backend/app/global_markets/` with its own strategies (`XAUUSD_PLAN.md`). Live gold: GoldAPI's free WebSocket (`data/goldstream.py`, `GOLDAPI_WS_KEY`) builds 1-minute bars; Twelve Data is history and backup.
 It must not import NSE modules such as `app.core.calendar` (a test checks this). MCX gold is parked; legal questions are with the
 user's lawyer. Gold's held-back days start 6 Feb 2025 (`global_markets/research_window.py`): never move that date, and do not run
 strategies on later prices (including `GC=F`) outside the one Lab test. One exception, the user's choice on 10 Nov 2026: the

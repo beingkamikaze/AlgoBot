@@ -1,0 +1,265 @@
+"""Live gold from GoldAPI's WebSocket (free plan: a price about every 2 seconds, 1 connection), turned into our own 1-minute bars,
+the way `app.market.ticks` does for NSE with Kite. Twelve Data stays for history and as the backup.
+
+How GoldAPI's stream works (https://www.goldapi.io/llms.txt and /openapi.json, read 30 Nov 2026):
+  - a dedicated WebSocket key (GOLDAPI_WS_KEY in backend/.env) is exchanged at POST /api/ws/token for a short-lived token;
+    each token counts as 1 of the free plan's 150 requests a month; the connection and its messages count nothing;
+  - connect to wss://ws.goldapi.io/v1, send {"type": "auth", "token": ...}, then subscribe to "metals:XAUUSD";
+  - updates are {"type": "price.update", "channel": "metals:XAUUSD", "publishedAt": ..., "data": {price, bid, ask, timestamp}}.
+
+To stay inside 150 a month: a token is reused for every reconnect until it expires; at most 140 tokens a month are taken,
+spread over the days left (`TokenBudget`, saved to disk so a restart does not reset it). When the budget, the key or the
+connection fails, the app simply falls back to Twelve Data and says so on the status panel.
+
+Bars are mid prices (bid + ask) / 2, like the other live bars; a bar is complete once its minute has passed.
+"""
+
+from __future__ import annotations
+
+import calendar
+import datetime as dt
+import json
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import httpx
+
+from app.global_markets.clock import market_status
+from app.market.models import Bar
+
+log = logging.getLogger("global.goldstream")
+TOKEN_URL = "https://www.goldapi.io/api/ws/token"
+WS_URL = "wss://ws.goldapi.io/v1"
+CHANNEL = "metals:XAUUSD"
+MONTHLY_TOKENS = 140                    # of the free plan's 150 shared requests: 10 left for anything else
+FRESH_SECONDS = 15                      # a stream price this recent counts as live
+KEEP_MINUTES = 6 * 60                   # minute bars kept in memory
+STATE_FILE = Path(__file__).resolve().parents[3] / "data" / "global" / "goldapi_tokens.json"
+
+
+class TokenBudget:
+    """Tokens taken this calendar month (UTC), saved to disk. A new token is allowed while today's share of what is left is
+    not used up: (left this month) / (days left, today included), at least 1 a day while any are left."""
+
+    def __init__(self, path: Path | None = None, monthly: int = MONTHLY_TOKENS):
+        self.path, self.monthly = path or STATE_FILE, monthly
+        self.month, self.count, self.today, self.today_count = None, 0, None, 0
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            s = json.loads(self.path.read_text())
+            self.month, self.count, self.today, self.today_count = s["month"], int(s["count"]), s.get("today"), int(s.get("today_count", 0))
+        except (OSError, ValueError, KeyError):
+            pass
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({"month": self.month, "count": self.count, "today": self.today, "today_count": self.today_count}))
+        except OSError:
+            pass
+
+    def _roll(self, now: dt.datetime) -> None:
+        m, d = now.strftime("%Y-%m"), now.date().isoformat()
+        if self.month != m:
+            self.month, self.count = m, 0
+        if self.today != d:
+            self.today, self.today_count = d, 0
+
+    def daily_share(self, now: dt.datetime) -> int:
+        self._roll(now)
+        days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+        left = self.monthly - self.count + self.today_count          # what today started with
+        return max(1, left // days_left) if left > 0 else 0
+
+    def may_take(self, now: dt.datetime) -> bool:
+        self._roll(now)
+        return self.count < self.monthly and self.today_count < self.daily_share(now)
+
+    def took(self, now: dt.datetime) -> None:
+        self._roll(now)
+        self.count += 1
+        self.today_count += 1
+        self._save()
+
+    def status(self, now: dt.datetime) -> dict:
+        self._roll(now)
+        return {"month": self.month, "used": self.count, "allowed": self.monthly, "today": self.today_count,
+                "today_allowed": self.daily_share(now)}
+
+
+@dataclass
+class BarBuilder:
+    """Mid-price 1-minute bars from ticks. Ticks out of order (older than the current bar) are ignored."""
+    bars: dict[int, list[float]] = field(default_factory=dict)       # minute start -> [o, h, l, c, ticks]
+    last: dict | None = None                                          # {"t", "price", "bid", "ask", "mid", "seen"}
+
+    def add(self, t: float, price: float | None, bid: float | None, ask: float | None, seen: float | None = None) -> None:
+        mid = (bid + ask) / 2 if bid and ask and ask >= bid else price
+        if not mid or mid <= 0:
+            return
+        minute = int(t) - int(t) % 60
+        if self.bars and minute < max(self.bars):
+            return
+        b = self.bars.get(minute)
+        if b is None:
+            self.bars[minute] = [mid, mid, mid, mid, 1]
+        else:
+            b[1], b[2], b[3], b[4] = max(b[1], mid), min(b[2], mid), mid, b[4] + 1
+        self.last = {"t": t, "price": price, "bid": bid, "ask": ask, "mid": mid, "seen": seen if seen is not None else time.time()}
+        cutoff = minute - KEEP_MINUTES * 60
+        for k in [k for k in self.bars if k < cutoff]:
+            del self.bars[k]
+
+    def to_bars(self, now: float) -> list[Bar]:
+        return [Bar(t=k, o=round(v[0], 3), h=round(v[1], 3), l=round(v[2], 3), c=round(v[3], 3), v=int(v[4]), complete=k + 60 <= now)
+                for k, v in sorted(self.bars.items())]
+
+
+class GoldStream:
+    """The background connection. `connect` and `post` are replaceable for tests."""
+
+    def __init__(self, key: str, budget: TokenBudget | None = None, connect=None, post=None):
+        self.key = key
+        self.budget = budget or TokenBudget()
+        self.builder = BarBuilder()
+        self._connect = connect or self._ws_connect
+        self._post = post or (lambda: httpx.post(TOKEN_URL, headers={"x-ws-api-key": key}, timeout=20))
+        self.token: str | None = None
+        self.token_expires = 0.0
+        self.started_at: float | None = None          # when the current unbroken run of ticks began
+        self.state: dict = {"status": "not started", "error": None, "connected": False, "updates": 0}
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self.thread: threading.Thread | None = None
+
+    @staticmethod
+    def _ws_connect(url: str):
+        from websockets.sync.client import connect
+        return connect(url, open_timeout=20, close_timeout=5)
+
+    # ---------------------------------------------------------------- token
+    def _get_token(self, now: dt.datetime) -> str | None:
+        if self.token and time.time() < self.token_expires - 30:
+            return self.token
+        if not self.budget.may_take(now):
+            st = self.budget.status(now)
+            self.state.update(status=f"waiting: today's {st['today_allowed']} GoldAPI tokens are used "
+                                     f"({st['used']} of {st['allowed']} this month); prices come from Twelve Data")
+            return None
+        r = self._post()
+        if r.status_code != 200:
+            body = r.text[:200] if hasattr(r, "text") else ""
+            raise RuntimeError(f"GoldAPI token request failed ({r.status_code}): {body}")
+        doc = r.json()
+        self.budget.took(now)
+        self.token = doc["token"]
+        self.token_expires = time.time() + int(doc.get("expiresIn") or 300)
+        self.state["token_lasts_seconds"] = int(doc.get("expiresIn") or 0)
+        return self.token
+
+    # ---------------------------------------------------------------- one connection
+    def handle(self, msg: dict) -> None:
+        kind = msg.get("type")
+        if kind == "price.update" and msg.get("channel") == CHANNEL:
+            d = msg.get("data") or {}
+            t = d.get("timestamp") or msg.get("publishedAt") or time.time()
+            with self._lock:
+                self.builder.add(float(t), d.get("price"), d.get("bid"), d.get("ask"))
+                self.state["updates"] += 1
+                if self.started_at is None:
+                    self.started_at = time.time()
+        elif kind == "error":
+            err = msg.get("error") or msg
+            self.state["error"] = str(err.get("message") if isinstance(err, dict) else err)[:200]
+            if isinstance(err, dict) and str(err.get("code", "")).upper() in ("TOKEN_EXPIRED", "UNAUTHORIZED", "INVALID_TOKEN"):
+                self.token = None
+
+    def run_once(self, now: dt.datetime | None = None) -> str:
+        """One connection, until it ends. Returns why it ended: "closed" (market shut), "no token" (budget), or "ended"."""
+        now = now or dt.datetime.now(dt.timezone.utc)
+        m = market_status(now)
+        if not m.is_open:
+            self.state.update(status=f"waiting: {m.reason or 'the market is closed'}", connected=False)
+            return "closed"
+        token = self._get_token(now)
+        if token is None:
+            return "no token"
+        ws = self._connect(WS_URL)
+        try:
+            ws.send(json.dumps({"type": "auth", "token": token}))
+            ws.send(json.dumps({"type": "subscribe", "requestId": "1", "channels": [CHANNEL]}))
+            self.state.update(connected=True, status="live", error=None)
+            quiet = 0
+            while not self._stop.is_set():
+                try:
+                    raw = ws.recv(timeout=30)
+                except TimeoutError:
+                    quiet += 30
+                    if quiet >= 120 and not market_status(dt.datetime.now(dt.timezone.utc)).is_open:
+                        return "closed"
+                    if quiet >= 300:
+                        raise RuntimeError("no prices for 5 minutes on an open market")
+                    continue
+                quiet = 0
+                self.handle(json.loads(raw))
+        finally:
+            self.state["connected"] = False
+            self.started_at = None
+            try:
+                ws.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return "ended"
+
+    # ---------------------------------------------------------------- loop
+    def start(self) -> None:
+        self.thread = threading.Thread(target=self._run, daemon=True, name="goldapi-stream")
+        self.thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        backoff = 5.0
+        while not self._stop.is_set():
+            try:
+                why = self.run_once()
+                wait = {"closed": 300.0, "no token": 900.0}.get(why, 5.0)
+                backoff = 5.0
+            except Exception as e:  # noqa: BLE001 - keep trying, slower each time, and say why
+                self.state.update(status="reconnecting", error=str(e)[:200], connected=False)
+                log.warning("GoldAPI stream: %s", e)
+                wait = backoff
+                backoff = min(backoff * 2, 300.0)
+            self._stop.wait(wait)
+
+    # ---------------------------------------------------------------- what the app reads
+    def quote(self) -> dict | None:
+        with self._lock:
+            last = self.builder.last
+            if last and time.time() - last["seen"] <= FRESH_SECONDS:
+                return dict(last)
+        return None
+
+    def bars(self, now: float | None = None) -> list[Bar]:
+        with self._lock:
+            return self.builder.to_bars(now if now is not None else time.time())
+
+    def covers_from(self) -> float | None:
+        """The start of the first whole minute this unbroken run of ticks covers (bars before it may be partial)."""
+        if self.started_at is None:
+            return None
+        return float(int(self.started_at) - int(self.started_at) % 60 + 60)
+
+    def status(self) -> dict:
+        q = self.quote()
+        return {**{k: v for k, v in self.state.items()}, "last_price_age_seconds": round(time.time() - q["seen"], 1) if q else None,
+                "tokens": self.budget.status(dt.datetime.now(dt.timezone.utc))}
+
+
+stream: GoldStream | None = None                # set by app.main when GOLDAPI_WS_KEY is configured

@@ -69,6 +69,9 @@ export type GlobalDataStatus = {
   };
   download: { enabled: boolean; running: boolean; last_error: string | null; backoff_seconds: number; current_day: string | null };
   live: { twelvedata_configured: boolean; calls_today: number; daily_limit: number };
+  stream?: { configured: boolean; status?: string; error?: string | null; connected?: boolean; updates?: number;
+             last_price_age_seconds?: number | null; token_lasts_seconds?: number;
+             tokens?: { used: number; allowed: number; today: number; today_allowed: number } };
   default_source: "spot" | "futures";
 };
 

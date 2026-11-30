@@ -6,7 +6,9 @@ a logged URL. Not yet tried against the real service: written from its documente
 from __future__ import annotations
 
 import datetime as dt
+import json
 import threading
+from pathlib import Path
 
 import httpx
 
@@ -24,21 +26,43 @@ class TwelveDataError(Exception):
 
 _lock = threading.Lock()
 _calls = {"day": None, "count": 0}
+# the count survives a backend restart: Twelve Data counts the day's calls whatever the app does
+COUNT_FILE = Path(__file__).resolve().parents[3] / "data" / "global" / "twelvedata_calls.json"
+
+
+def _load() -> None:
+    if _calls["day"] is None and COUNT_FILE.exists():
+        try:
+            saved = json.loads(COUNT_FILE.read_text())
+            _calls.update(day=dt.date.fromisoformat(saved["day"]), count=int(saved["count"]))
+        except (ValueError, KeyError, OSError):
+            pass
+
+
+def _save() -> None:
+    try:
+        COUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        COUNT_FILE.write_text(json.dumps({"day": _calls["day"].isoformat(), "count": _calls["count"]}))
+    except OSError:
+        pass
 
 
 def calls_today(now: dt.datetime | None = None) -> int:
     day = (now or dt.datetime.now(dt.timezone.utc)).date()
     with _lock:
+        _load()
         return _calls["count"] if _calls["day"] == day else 0
 
 
 def _spend(now: dt.datetime) -> None:
     with _lock:
+        _load()
         if _calls["day"] != now.date():
             _calls.update(day=now.date(), count=0)
         if _calls["count"] >= DAILY_CALLS:
             raise TwelveDataError(f"today's {DAILY_CALLS} calls are used up")
         _calls["count"] += 1
+        _save()
 
 
 def parse(doc: dict, tf: str, now: float) -> list[Bar]:

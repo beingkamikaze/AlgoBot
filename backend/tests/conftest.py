@@ -20,3 +20,11 @@ def no_live_gold_price(monkeypatch):
     """No test asks Twelve Data for a price: a paper close waits for the next bar unless a test supplies a quote."""
     from app.global_markets.data import feed as gold_feed
     monkeypatch.setattr(gold_feed, "quote", lambda symbol, source=None: None)
+
+
+@pytest.fixture(autouse=True)
+def private_twelvedata_count(monkeypatch, tmp_path):
+    """Tests count Twelve Data calls in a temporary file, never in the app's own."""
+    from app.global_markets.data import twelvedata
+    monkeypatch.setattr(twelvedata, "COUNT_FILE", tmp_path / "twelvedata_calls.json")
+    monkeypatch.setattr(twelvedata, "_calls", {"day": None, "count": 0})

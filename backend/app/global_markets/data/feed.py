@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from app.config import get_settings
 from app.global_markets.clock import market_status, trading_day
 from app.global_markets.data import bars as bars_mod
+from app.global_markets.data.bars import TF_SECONDS
 from app.global_markets.data import store, twelvedata, yahoo_futures
 from app.market.models import Bar
 
@@ -89,7 +90,45 @@ def _live(symbol: str, tf: str, api_key: str, is_open: bool) -> tuple[list[Bar],
             return twelvedata.fetch(symbol, tf, api_key), None
         except twelvedata.TwelveDataError as e:
             return [], f"Twelve Data: {e}"
-    return _cached(f"live|{symbol}|{tf}", LIVE_TTL[tf] if is_open else CLOSED_TTL, load)
+    ttl = LIVE_TTL[tf] if is_open else CLOSED_TTL
+    if is_open and tf == "1m" and _stream_live():
+        ttl *= STREAM_TTL_FACTOR                # the stream builds the recent minutes: Twelve Data is only the backup now
+    return _cached(f"live|{symbol}|{tf}", ttl, load)
+
+
+STREAM_TTL_FACTOR = 5
+
+
+def _stream():
+    from app.global_markets.data import goldstream
+    return goldstream.stream
+
+
+def _stream_live() -> bool:
+    st = _stream()
+    return bool(st and st.quote())
+
+
+def _from_stream(tf: str, now: float) -> list[Bar]:
+    """Bars built from GoldAPI's stream for the periods it fully covers (and the one forming now)."""
+    st = _stream()
+    start = st.covers_from() if st else None
+    if start is None:
+        return []
+    m1 = [b for b in st.bars(now) if b.t >= start]
+    if tf == "1m" or not m1:
+        return m1
+    secs = TF_SECONDS[tf]
+    groups: dict[int, list[Bar]] = {}
+    for b in m1:
+        groups.setdefault(b.t - b.t % secs, []).append(b)
+    out = []
+    for k, g in sorted(groups.items()):
+        if k < start:
+            continue                            # the period began before the stream did: it would be partial
+        out.append(Bar(t=k, o=g[0].o, h=max(b.h for b in g), l=min(b.l for b in g), c=g[-1].c, v=sum(b.v for b in g),
+                       complete=k + secs <= now))
+    return out
 
 
 def spot(symbol: str, tf: str, now: float | None = None) -> Series:
@@ -112,6 +151,10 @@ def spot(symbol: str, tf: str, now: float | None = None) -> Series:
         by_t.update({b.t: b for b in live if b.t not in by_t or not by_t[b.t].complete})
     elif live:
         by_t = {b.t: b for b in live}
+    streamed = _from_stream(tf, now) if is_open and tf != "1d" else []
+    if streamed:
+        by_t.update({b.t: b for b in streamed})
+        s.provider += " + GoldAPI live"
     s.bars = [by_t[t] for t in sorted(by_t)]
     if not s.bars:
         s.notes.append("No spot data yet: the history download is still running, and live spot needs TWELVEDATA_API_KEY in backend/.env.")
@@ -143,10 +186,21 @@ class Quote:
     provider: str
 
 
+def stream_quote() -> Quote | None:
+    """GoldAPI's latest price when it is fresh: free, no API call. None otherwise."""
+    st = _stream()
+    q = st.quote() if st else None
+    return Quote(q["mid"], q["seen"], "GoldAPI stream") if q else None
+
+
 def quote(symbol: str, source: str | None = None) -> Quote | None:
-    """The price right now, or None when there is no fresh one. Spot asks Twelve Data for its latest price (one call);
+    """The price right now, or None when there is no fresh one. Spot uses GoldAPI's stream when it is live, otherwise asks
+    Twelve Data for its latest price (one call);
     futures use Yahoo's newest 1-minute bar when it is recent."""
     if (source or default_source()) == "spot":
+        live = stream_quote()
+        if live is not None:
+            return live
         key = get_settings().twelvedata_api_key
         if not key:
             return None

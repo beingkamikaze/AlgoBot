@@ -52,6 +52,11 @@ async def lifespan(app: FastAPI):
         feed_loop = ticks.loop = ticks.FeedLoop()  # Kite ticks -> bars, while you are logged in to Kite today
         feed_loop.start()
     global_loop = global_scan = global_agent = global_monitor = None
+    gold_stream = None
+    if get_settings().goldapi_ws_key:
+        from app.global_markets.data import goldstream
+        gold_stream = goldstream.stream = goldstream.GoldStream(get_settings().goldapi_ws_key)
+        gold_stream.start()                        # live gold every ~2 s into our own 1-minute bars (Twelve Data stays the backup)
     if get_settings().supabase_service_role_key:
         from app.global_markets.paper import Loop as GlobalLoop
         global_loop = GlobalLoop()                 # XAUUSD paper: fills, stops, targets and the flat-by exit
@@ -101,6 +106,8 @@ async def lifespan(app: FastAPI):
         recorder.stop()
     if backfill:
         backfill.stop()
+    if gold_stream:
+        gold_stream.stop()
     if global_loop:
         global_loop.stop()
     if global_scan:

@@ -674,6 +674,9 @@ def overview(user_id: str) -> dict:
             continue
         ctx = t["entry_context"] or {}
         px = price_info(t["symbol"], t["price_source"], now)
+        live = feed.stream_quote() if t["price_source"] == "spot" else None      # GoldAPI's price when streaming: seconds old
+        if live is not None:
+            px = PriceInfo(live.price, max(0.0, now.timestamp() - live.at), t["price_source"])
         long = t["side"] == "buy"
         close_at = (px.last - QUOTES.half if long else px.last + QUOTES.half) if px.last is not None else None
         unreal = None if close_at is None else round(((close_at - float(t["entry"])) if long else (float(t["entry"]) - close_at))
@@ -685,6 +688,9 @@ def overview(user_id: str) -> dict:
     w = day_window(m.trading_day, lim.window())
     source = feed.default_source()
     now_px = price_info("XAUUSD", source, now)
+    live_px = feed.stream_quote() if source == "spot" else None
+    if live_px is not None:
+        now_px = PriceInfo(live_px.price, max(0.0, now.timestamp() - live_px.at), source)
     return {
         "account": {"currency": acct.get("currency", "USD"), "starting_capital": float(acct["starting_capital"]),
                     "capital": st.capital, "realized_today": st.realized_today, "realized_month": st.realized_month,
@@ -763,7 +769,7 @@ class Loop:
     """Runs tick() every `every` seconds. The global market is open nearly all week, so it runs whenever the app does;
     a pass with nothing to watch costs two small queries and no price calls."""
 
-    def __init__(self, every: float = 20.0):
+    def __init__(self, every: float = 10.0):
         self.every, self._stop = every, threading.Event()
         self.thread: threading.Thread | None = None
 

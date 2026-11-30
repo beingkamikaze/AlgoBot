@@ -72,11 +72,25 @@ function DataPanel({ status, check }: { status: GlobalDataStatus | null; check: 
           sub={h?.first_day ? `${h.first_day} to ${h.last_day}` : "none yet"} hint="Trading days of 1-minute Dukascopy bid and ask stored on this Mac" />
         <Stat label="Still to download" loading={!status} value={h ? `${h.days_left} days` : ""} sub={h ? `back to ${h.start_target}` : undefined}
           hint="The download is slow on purpose. It resumes by itself whenever the app is running." />
-        <Stat label="Live spot" loading={!status} value={status?.live.twelvedata_configured ? "Twelve Data" : "No key"}
-          sub={status?.live.twelvedata_configured ? `${status.live.calls_today} of ${status.live.daily_limit} calls today` : "using GC=F futures for now"} />
+        <Stat label="Live spot" loading={!status}
+          value={status?.stream?.connected ? "GoldAPI live" : status?.live.twelvedata_configured ? "Twelve Data" : "No key"}
+          sub={status?.stream?.connected
+            ? `price ${status.stream.last_price_age_seconds ?? "–"} s old · Twelve Data backup ${status.live.calls_today}/${status.live.daily_limit}`
+            : status?.live.twelvedata_configured ? `${status.live.calls_today} of ${status.live.daily_limit} calls today` : "using GC=F futures for now"} />
         <Stat label="Check against GC=F" loading={!check} value={check?.ok == null ? "Not yet" : check.ok ? "Agrees" : "Disagrees"}
           tone={check?.ok === false ? "down" : null} sub={check?.move_correlation != null ? `moves together ${check.move_correlation}, gap $${check.median_gap}` : check?.detail} />
       </StatStrip>
+      {status?.stream?.configured && (
+        <p className="border-t border-line px-3 py-2 text-xs text-muted">
+          GoldAPI stream: <span className={status.stream.connected ? "text-fg" : "text-warn"}>{status.stream.status}</span>
+          {status.stream.tokens && <> · tokens {status.stream.tokens.used} of {status.stream.tokens.allowed} this month ({status.stream.tokens.today} of {status.stream.tokens.today_allowed} today)</>}
+          {status.stream.token_lasts_seconds ? <> · a token lasts {Math.round(status.stream.token_lasts_seconds / 60)} min</> : null}
+          {status.stream.error && <span className="text-warn"> · {status.stream.error}</span>}
+        </p>
+      )}
+      {!status?.stream?.configured && status && (
+        <p className="border-t border-line px-3 py-2 text-xs text-muted">Live prices every ~2 seconds: add GOLDAPI_WS_KEY (free at goldapi.io) to backend/.env and restart.</p>
+      )}
       {d?.last_error && <p className="border-t border-line px-3 py-2 text-xs text-warn">Download waiting: {d.last_error}{d.backoff_seconds ? `, next try in up to ${Math.round(d.backoff_seconds)} s` : ""}</p>}
       {(h?.gap_days ?? 0) > 0 && <p className="border-t border-line px-3 py-2 text-xs text-muted">{h!.gap_days} trading days have no bars, latest: {h!.gap_examples.join(", ")}</p>}
     </Panel>

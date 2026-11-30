@@ -56,6 +56,7 @@ class Settings(BaseSettings):
 
     # Telegram approval: ideas and paper tickets on your phone, confirmed with a tap. Make a bot with @BotFather and put
     # its token here; then link your chat from the XAUUSD agent page. Only one backend may run with a token at a time.
+    goldapi_ws_key: str = ""                  # GoldAPI.io WebSocket key (dashboard): live gold every ~2 s on the free plan
     telegram_bot_token: str = ""
 
     # MT5 (demo only until live gold trading is cleared): the bridge runs on the Windows machine next to the MT5 terminal

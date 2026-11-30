@@ -70,7 +70,15 @@ def data_status(symbol: str = "XAUUSD") -> dict:
     return {"history": backfill.coverage(inst.symbol, start),
             "download": {**backfill.state, "enabled": cfg.global_backfill_enabled},
             "live": {"twelvedata_configured": bool(cfg.twelvedata_api_key), "calls_today": twelvedata.calls_today(), "daily_limit": twelvedata.DAILY_CALLS},
+            "stream": _stream_status(cfg),
             "default_source": feed.default_source()}
+
+
+def _stream_status(cfg) -> dict:
+    from app.global_markets.data import goldstream
+    if not cfg.goldapi_ws_key:
+        return {"configured": False}
+    return {"configured": True, **(goldstream.stream.status() if goldstream.stream else {"status": "not started"})}
 
 
 @router.get("/data/spread")

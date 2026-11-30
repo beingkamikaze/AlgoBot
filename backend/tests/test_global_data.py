@@ -598,3 +598,14 @@ def test_download_thread_waits_for_the_lock_and_can_be_stopped(tmp_path, monkeyp
     assert not worker._thread.is_alive() and backfill.state["running"] is False
     held.close()
     backfill.state["last_error"] = None
+
+
+def test_the_twelve_data_count_survives_a_restart():
+    import datetime as _dt
+    from app.global_markets.data import twelvedata
+    now = _dt.datetime(2026, 11, 30, 5, 0, tzinfo=_dt.timezone.utc)
+    twelvedata._spend(now)
+    twelvedata._spend(now)
+    twelvedata._calls.update(day=None, count=0)              # a restart: the in-memory count is gone
+    assert twelvedata.calls_today(now) == 2                  # ... but the saved one is read back
+    assert twelvedata.calls_today(now + _dt.timedelta(days=1)) == 0
