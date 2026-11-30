@@ -141,17 +141,21 @@ export function MarketNotes() {
           {macro.near.map((w) => <Notice key={w} tone="warn">{w}</Notice>)}
           <div>
             <p className="eyebrow mb-1">Next 14 days</p>
-            {!macro.events.length ? <p className="text-muted">No CPI, jobs report or Fed decision.</p> : (
+            {!macro.events.length ? <p className="text-muted">No scheduled US release.</p> : (
               <ul className="space-y-1">
                 {macro.events.map((e) => (
-                  <li key={e.at + e.name} className="flex justify-between gap-3" title={e.note}>
-                    <span className="text-fg">{e.name}</span>
+                  <li key={e.at + e.name} className="flex items-baseline justify-between gap-3" title={e.note}>
+                    <span className={e.level === "low" ? "text-muted" : "text-fg"}>
+                      {e.name}
+                      {e.level === "high" && <span className="ml-1.5"><Badge tone="warn">high</Badge></span>}
+                      {e.level === "medium" && <span className="ml-1.5 text-2xs text-subtle uppercase">medium</span>}
+                    </span>
                     <span className="num shrink-0 text-muted">{e.ist} · {until(e.minutes_away)}</span>
                   </li>
                 ))}
               </ul>
             )}
-            <p className="mt-1 text-xs text-subtle">From the official BLS and Federal Reserve schedules, listed until {macro.covered_until}. They can jump past a stop.</p>
+            <p className="mt-1 text-xs text-subtle">From the official BLS, BEA, Census and Federal Reserve schedules, listed until {macro.covered_until}; weekly claims, ISM surveys and Fed minutes by their usual rules. High and medium releases can jump past a stop.</p>
           </div>
           <div>
             <p className="eyebrow mb-1">Gold headlines · last 24 h</p>

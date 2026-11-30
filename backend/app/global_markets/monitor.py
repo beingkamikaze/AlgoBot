@@ -201,16 +201,17 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
         checks.append({"key": "room", "name": "Room to target", "ok": not near, "severity": "low",
                        "detail": (f"{near[0]['label']} at {near[0]['price']:,.2f} stands before the target {s.target:,.2f}"
                                   if near else "no key level close in the way to the target")})
-    soon = macro.near(now)
+    soon = sorted(macro.near(now), key=lambda e: {"high": 0, "medium": 1, "low": 2}[e.level])
     if soon:
         e = soon[0]
         mins = round((e.at - now).total_seconds() / 60)
         when = f"in {mins} min" if mins > 0 else ("now" if mins == 0 else f"{-mins} min ago")
-        checks.append({"key": "release", "name": "No US release close", "ok": False, "severity": "high" if mins >= -5 else "medium",
+        checks.append({"key": "release", "name": "No US release close", "ok": False,
+                       "severity": ("high" if mins >= -5 else "medium") if e.level != "low" else "low",
                        "detail": f"{e.name} {when} ({e.at.astimezone(IST).strftime('%H:%M')} IST): {e.note}"})
     else:
         checks.append({"key": "release", "name": "No US release close", "ok": True, "severity": "high",
-                       "detail": "no US CPI, jobs report or Fed decision in the next 30 minutes"})
+                       "detail": "no scheduled US release in the next 30 minutes"})
     age = int(now.timestamp() - (m1[-1].t + 60))
     if market_status(now).is_open:
         checks.append({"key": "prices", "name": "Prices are fresh", "ok": age <= STALE_SECONDS, "severity": "medium",

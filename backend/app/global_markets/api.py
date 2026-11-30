@@ -207,13 +207,17 @@ async def gold_news(symbol: str = "XAUUSD", days: int = 1) -> dict:
 
 @router.get("/macro")
 def us_releases(days: int = 14) -> dict:
-    """US CPI, jobs and Fed decisions from the official schedules, from 15 minutes ago to `days` ahead."""
+    """US releases from the official schedules (CPI, jobs, Fed, PPI, PCE and GDP, retail sales, weekly claims, ISM, Fed minutes),
+    from 15 minutes ago to `days` ahead."""
     now = dt.datetime.now(dt.timezone.utc)
     return {"events": [e.to_dict(now) for e in macro.upcoming(now, max(1, min(days, 90)))],
             "near": macro.warnings_for(now), "covered_until": macro.coverage_ends().isoformat(),
             "sources": ["https://www.bls.gov/schedule/news_release/cpi.htm",
                         "https://www.bls.gov/schedule/news_release/empsit.htm",
-                        "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"]}
+                        "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+                        "https://www.bls.gov/schedule/news_release/ppi.htm",
+                        "https://apps.bea.gov/API/signup/release_dates.json",
+                        "https://www.census.gov/retail/release_schedule.html"]}
 
 
 class Notes(BaseModel):
