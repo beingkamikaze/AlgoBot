@@ -332,3 +332,36 @@ def test_a_close_without_a_fresh_price_waits_for_the_next_bar(world, monkeypatch
     mkt.now = at(14, 8)
     paper.tick()
     assert fdb.tables["global_trades"][0]["exit"] == round(4003.0 - 0.3 - 0.1, 2)
+
+
+def test_a_confirmed_entry_fills_at_once_when_the_live_ask_is_within_the_limit(world, monkeypatch):
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    o = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4020)            # limit 4000.60
+    mkt.now = at(14, 0, 10)
+    monkeypatch.setattr(paper.feed, "quote", lambda s, src=None: paper.feed.Quote(4000.1, mkt.now.timestamp() - 1, "test"))
+    out = paper.approve("u1", o["id"])
+    assert out["state"] == "filled" and out["params"]["fill_from"] == "live price" and out["params"]["quote"] == 4000.1
+    t = fdb.tables["global_trades"][0]
+    assert t["entry"] == round(4000.1 + 0.3 + 0.1, 2) and t["entry_ts"].startswith("2026-11-03T14:00:10")   # ask + slippage
+    assert t["entry_context"]["last_checked"] == int(at(13, 59).timestamp())   # the minute it filled in is checked for the stop
+    assert paper.tick()["filled"] == 0                                         # nothing left for the loop
+
+
+def test_a_limit_already_passed_waits_and_never_fills_worse_than_the_limit(world, monkeypatch):
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    o = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4020)            # limit 4000.60
+    mkt.now = at(14, 0, 10)
+    monkeypatch.setattr(paper.feed, "quote", lambda s, src=None: paper.feed.Quote(4001.0, mkt.now.timestamp() - 1, "test"))
+    assert paper.approve("u1", o["id"])["state"] == "working"                  # the ask 4001.30 is above the limit
+    paper.cancel("u1", o["id"])
+    o2 = paper.propose("u1", symbol="XAUUSD", side="sell", stop=4010, target=3980)          # limit 3999.40
+    monkeypatch.setattr(paper.feed, "quote", lambda s, src=None: paper.feed.Quote(3999.6, mkt.now.timestamp() - 1, "test"))
+    out = paper.approve("u1", o2["id"])                                        # bid 3999.30 is below the limit: waits
+    assert out["state"] == "working"
+    paper.cancel("u1", o2["id"])
+    o3 = paper.propose("u1", symbol="XAUUSD", side="sell", stop=4010, target=3980)
+    monkeypatch.setattr(paper.feed, "quote", lambda s, src=None: paper.feed.Quote(3999.75, mkt.now.timestamp() - 1, "test"))
+    assert paper.approve("u1", o3["id"])["state"] == "filled"                 # bid 3999.45: minus slippage would be 3999.35
+    assert fdb.tables["global_trades"][-1]["entry"] == 3999.4                  # ... so it fills at the limit, never worse

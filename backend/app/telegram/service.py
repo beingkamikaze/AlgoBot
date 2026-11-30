@@ -295,7 +295,13 @@ def _tap(q: dict, now: dt.datetime) -> None:
             bot.edit(chat_id, mid, _sure_text(o, route), [[(yes, f"y:{ref}"), ("No", f"r:{ref}")]])
         elif action == "y":                                  # your confirmation
             o = paper.approve(uid, ref, now=now)
-            if o["state"] == "working":
+            if o["state"] == "filled":
+                p = o["params"]
+                bot.answer(q["id"], "Filled")
+                bot.edit(chat_id, mid, f"<b>Confirmed and filled on paper.</b> {esc(o['side']).upper()} {o['lots']:g} lots "
+                                       f"{esc(o['symbol'])} at the live price (seen {p.get('quote')}), stop {p.get('stop')}, "
+                                       f"target {p.get('target')}.", [])
+            elif o["state"] == "working":
                 p = o["params"]
                 where = "sent to your MT5 demo account" if p.get("broker") == "mt5" else "working on paper"
                 bot.answer(q["id"], "Confirmed")

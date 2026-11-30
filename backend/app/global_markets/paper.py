@@ -366,6 +366,13 @@ def approve(user_id: str, order_id: str, override: bool = False, reason: str = "
         out = d.update("global_orders", {"id": eq(order_id)}, {"state": "working", "params": p, "risk_verdict": v,
                                                               "approved_at": _iso(now), "updated_at": _iso(now)})
         audit(user_id, "approve", {"order_id": order_id})
+        now_fill = None if to_mt5 else _entry_now(p, now)
+        if now_fill is not None:
+            fill, q, seen = now_fill
+            p = {**p, "fill_from": "live price", "quote": seen}
+            d.update("global_orders", {"id": eq(order_id)}, {"params": p})
+            _open_trade(d, {**out[0], "params": p}, p, fill, q, now)
+            out = d.select("global_orders", {"id": eq(order_id)})
         return out[0]
 
 
@@ -500,6 +507,54 @@ def _close(d, t: dict, fill: sim.Fill, ctx: dict) -> None:
         log.warning("post-mortem not scheduled for %s: %s", t["id"], e)
 
 
+def _open_trade(d, o: dict, p: dict, fill: sim.Fill, q: sim.Quotes, now: dt.datetime) -> bool:
+    """A working entry filled: record the trade and tell the listeners. False when the fill would already be past the stop
+    (the order expires instead)."""
+    stop = float(p["stop"])
+    if (p["side"] == "buy" and fill.price <= stop) or (p["side"] == "sell" and fill.price >= stop):
+        d.update("global_orders", {"id": eq(o["id"])}, {"state": "expired", "updated_at": _iso(now),
+                                                        "params": {**p, "expired_because": "price was already past the stop"}})
+        return False
+    units = float(p["units"])
+    risk = units * (abs(fill.price - stop) + COSTS.round_trip_per_unit(resolve(p["symbol"]).contract_size))
+    t = d.insert("global_trades", {
+        "user_id": o["user_id"], "mode": "paper", "symbol": p["symbol"], "side": p["side"], "lots": p["lots"],
+        "units": units, "price_source": p["source"], "entry_ts": _iso(fill.t), "entry": fill.price,
+        "rules_followed": not p.get("override"), "trading_day": trading_day(dt.datetime.fromtimestamp(fill.t, dt.timezone.utc)).isoformat(),
+        "entry_context": {"order_id": o["id"], "stop": stop, "target": p.get("target"), "limit": p["limit"],
+                          "spread": q.spread, "entry_slippage": fill.slippage, "risk_amount": round(risk, 2),
+                          "why": p.get("why"), "override": p.get("override"), "card": p.get("card"),
+                          "last_checked": fill.t - fill.t % 60 - 60,
+                          "mae": 0, "mfe": 0}})[0]
+    d.update("global_orders", {"id": eq(o["id"])}, {"state": "filled", "trade_id": t["id"], "updated_at": _iso(now)})
+    audit(o["user_id"], "entry_filled", {"order_id": o["id"], "trade_id": t["id"], "price": fill.price}, actor="system")
+    _tell("filled", o["user_id"], {"symbol": p["symbol"], "side": p["side"], "lots": float(p["lots"]),
+                                   "price": fill.price, "stop": stop, "target": p.get("target")})
+    return True
+
+
+def _entry_now(p: dict, now: dt.datetime) -> tuple[sim.Fill, sim.Quotes, float] | None:
+    """A confirmed paper entry filled at once, like a marketable limit order: at the live ask for a buy (bid for a sell)
+    plus slippage, never worse than your limit. None when there is no fresh price or the price is beyond the limit; the
+    order then waits for the 1-minute bars as before."""
+    quote = feed.quote(p["symbol"], p["source"])
+    if quote is None or now.timestamp() - quote.at > QUOTE_MAX_AGE:
+        return None
+    q = sim.Quotes(float(p.get("spread") or QUOTES.spread), float(p.get("slippage") or QUOTES.slippage))
+    limit = float(p["limit"])
+    if p["side"] == "buy":
+        ask = quote.price + q.half
+        if ask > limit:
+            return None
+        price = min(ask + q.slippage, limit)
+        return sim.Fill(int(now.timestamp()), round(price, 2), "entry", round(price - ask, 2)), q, quote.price
+    bid = quote.price - q.half
+    if bid < limit:
+        return None
+    price = max(bid - q.slippage, limit)
+    return sim.Fill(int(now.timestamp()), round(price, 2), "entry", round(bid - price, 2)), q, quote.price
+
+
 def tick(now: dt.datetime | None = None) -> dict:
     """One pass: expire old tickets, fill or expire working orders, then manage open trades. Fetches prices only when
     there is something to watch, so Twelve Data's daily allowance is not spent on an idle account."""
@@ -571,28 +626,10 @@ def tick(now: dt.datetime | None = None) -> dict:
                     _tell("expired", o["user_id"], {"symbol": p["symbol"], "why": why})
                     stats["expired"] += 1
                 continue
-            stop = float(p["stop"])
-            if (p["side"] == "buy" and fill.price <= stop) or (p["side"] == "sell" and fill.price >= stop):
-                d.update("global_orders", {"id": eq(o["id"])}, {"state": "expired", "updated_at": _iso(now),
-                                                                "params": {**p, "expired_because": "price was already past the stop"}})
+            if _open_trade(d, o, p, fill, q, now):
+                stats["filled"] += 1
+            else:
                 stats["expired"] += 1
-                continue
-            units = float(p["units"])
-            risk = units * (abs(fill.price - stop) + COSTS.round_trip_per_unit(resolve(p["symbol"]).contract_size))
-            t = d.insert("global_trades", {
-                "user_id": o["user_id"], "mode": "paper", "symbol": p["symbol"], "side": p["side"], "lots": p["lots"],
-                "units": units, "price_source": p["source"], "entry_ts": _iso(fill.t), "entry": fill.price,
-                "rules_followed": not p.get("override"), "trading_day": trading_day(dt.datetime.fromtimestamp(fill.t, dt.timezone.utc)).isoformat(),
-                "entry_context": {"order_id": o["id"], "stop": stop, "target": p.get("target"), "limit": p["limit"],
-                                  "spread": q.spread, "entry_slippage": fill.slippage, "risk_amount": round(risk, 2),
-                                  "why": p.get("why"), "override": p.get("override"), "card": p.get("card"),
-                                  "last_checked": fill.t - 60,
-                                  "mae": 0, "mfe": 0}})[0]
-            d.update("global_orders", {"id": eq(o["id"])}, {"state": "filled", "trade_id": t["id"], "updated_at": _iso(now)})
-            audit(o["user_id"], "entry_filled", {"order_id": o["id"], "trade_id": t["id"], "price": fill.price}, actor="system")
-            _tell("filled", o["user_id"], {"symbol": p["symbol"], "side": p["side"], "lots": float(p["lots"]),
-                                           "price": fill.price, "stop": stop, "target": p.get("target")})
-            stats["filled"] += 1
 
         exiting = {o["trade_id"] for o in d.select("global_orders", {"state": eq("working"), "leg": eq("exit")})}
         for t in d.select("global_trades", {"mode": eq("paper"), "exit_ts": "is.null"}):

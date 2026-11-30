@@ -82,3 +82,16 @@ def test_the_scanner_tells_its_listeners_and_a_broken_one_loses_nothing(monkeypa
     rows = scanner.scan(dt.datetime(2026, 11, 3, 8, 11, tzinfo=dt.timezone.utc),
                         bars_by_tf={"5m": five_minute(BREAK + dt.timedelta(minutes=5)), "1m": []})
     assert rows and [g["id"] for g in got] == [r["id"] for r in rows]
+
+
+def test_confirming_on_telegram_says_filled_when_it_fills_at_once(tg, both, monkeypatch):  # noqa: F811
+    fdb, clock = both
+    linked(tg)
+    s = signal(fdb)
+    tap(f"g:{s['id']}")
+    order = fdb.select("global_orders")[0]
+    monkeypatch.setattr(paper.feed, "quote", lambda sym, src=None: paper.feed.Quote(float(order["params"]["limit"]) - 0.5,
+                                                                                     NOW.timestamp(), "test"))
+    tap(f"y:{order['id']}")
+    assert fdb.select("global_orders")[0]["state"] == "filled"
+    assert "Confirmed and filled on paper" in tg.edits[-1][2] and tg.answers[-1][1] == "Filled"

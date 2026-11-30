@@ -23,6 +23,13 @@ const age = (s: number | null | undefined) => (s == null ? "" : s < 90 ? `${Math
 export const CLOSE_BODY = "Closes now at the live price: a buy sells at the bid, a sell buys at the ask, plus slippage. "
   + "If no fresh price can be read, it fills at the next 1-minute bar's open instead. Exits are never blocked.";
 
+/** What a confirm did: filled at once at the live price, or working until a 1-minute bar reaches the limit. */
+export function confirmedToast(o: GlobalOrder | null): [string, string] | null {
+  if (o?.state === "filled") return [`Filled: ${o.side.toUpperCase()} ${o.lots} lot ${o.symbol}`, `At the live price (${px(o.params.quote)} when you confirmed), within your limit ${px(o.params.limit)}.`];
+  if (o?.state === "working") return ["Paper order working", `${o.side.toUpperCase()} ${o.lots} lot ${o.symbol}: price is past your limit ${px(o.params.limit)} (or no fresh price), so it waits for a 1-minute bar to reach it.`];
+  return null;
+}
+
 /** What a close did, in one toast: filled now at a price, or waiting for the next bar. */
 export function closeToast(o: GlobalOrder | null, symbol: string): [string, string] {
   if (o?.state === "filled" && o.params.price != null) return [`Closed ${symbol} at ${px(o.params.price)}`, `Live price ${px(o.params.quote)} when you clicked.`];
@@ -101,7 +108,8 @@ export function Ticket({ order, onDone }: { order: GlobalOrder; onDone: (o: Glob
       </dl>
       <p className="border-b border-line px-3 py-1.5 text-xs text-muted">
         Last price <span className="num text-fg">{px(p.last_price)}</span> ({age(p.price_age_seconds)}). A {order.side === "buy" ? "buy fills at the ask" : "sell fills at the bid"},
-        assumed <span className="num">${p.spread?.toFixed(2)}</span> spread plus <span className="num">${p.slippage?.toFixed(2)}</span> slippage. Out by the flat-by time.
+        assumed <span className="num">${p.spread?.toFixed(2)}</span> spread plus <span className="num">${p.slippage?.toFixed(2)}</span> slippage.
+        On confirm it fills at once at the live price if that is within your limit; otherwise it waits for a 1-minute bar to reach the limit. Out by the flat-by time.
       </p>
       {p.card ? <div className="border-b border-line px-3 py-2.5"><WhyCard card={p.card} /></div>
         : p.why && <p className="border-b border-line px-3 py-1.5 text-xs text-muted">Why: <span className="text-fg">{p.why}</span></p>}
@@ -417,7 +425,8 @@ export function GlobalPaper() {
             {ticket && <div className="mt-3"><Ticket order={ticket} onDone={(o) => {
               setTicket(null);
               load();
-              if (o?.state === "working") toast("success", "Paper order working", `${o.side.toUpperCase()} ${o.lots} lot XAUUSD`);
+              const msg = confirmedToast(o);
+              if (msg) toast("success", ...msg);
               else if (o?.state === "rejected" && o.risk_verdict?.verdict === "BLOCK") toast("error", "Blocked at confirm", o.risk_verdict.reasons.join("; "));
             }} /></div>}
           </Panel>

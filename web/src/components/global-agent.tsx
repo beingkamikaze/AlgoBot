@@ -3,7 +3,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useState } from "react";
 
-import { Ticket } from "@/components/global-paper";
+import { confirmedToast, Ticket } from "@/components/global-paper";
 import { TelegramPanel } from "@/components/telegram-panel";
 import { useFeedback } from "@/components/ui/feedback";
 import { IconSparkle } from "@/components/ui/icons";
@@ -211,7 +211,7 @@ export function GlobalAgentView() {
         <div className="flex min-w-0 flex-col gap-4 xl:col-span-8">
           {ticket && (
             <Panel title="Confirm the paper ticket">
-              <Ticket order={ticket} onDone={(o) => { setTicket(o && o.state === "proposed" ? o : null); if (o?.state === "working") toast("success", "Paper order working", "Follow it on the XAUUSD paper page."); load(); }} />
+              <Ticket order={ticket} onDone={(o) => { setTicket(o && o.state === "proposed" ? o : null); { const msg = confirmedToast(o); if (msg) toast("success", msg[0], `${msg[1]} Follow it on the XAUUSD paper page.`); } load(); }} />
             </Panel>
           )}
           <Panel title="Trade ideas">

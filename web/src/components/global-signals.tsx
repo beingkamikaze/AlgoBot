@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { MarketNotes, WhyCard } from "@/components/global-journal";
-import { Ticket } from "@/components/global-paper";
+import { confirmedToast, Ticket } from "@/components/global-paper";
 import { useFeedback } from "@/components/ui/feedback";
 import { IconBolt } from "@/components/ui/icons";
 import { Badge, Empty, Notice, PageHeader, PageLoading, Panel, Side, SignInRequired, SkeletonRows, StateBadge, px } from "@/components/ui/kit";
@@ -106,7 +106,7 @@ export function GlobalSignalsView() {
         <div className="flex min-w-0 flex-col gap-4 xl:col-span-8">
           {ticket && (
             <Panel title="Confirm the paper ticket">
-              <Ticket order={ticket} onDone={(o) => { setTicket(o && o.state === "proposed" ? o : null); if (o?.state === "working") toast("success", "Paper order working", "Follow it on the XAUUSD paper page."); load(); }} />
+              <Ticket order={ticket} onDone={(o) => { setTicket(o && o.state === "proposed" ? o : null); { const msg = confirmedToast(o); if (msg) toast("success", msg[0], `${msg[1]} Follow it on the XAUUSD paper page.`); } load(); }} />
             </Panel>
           )}
           <Panel title="Signals">
