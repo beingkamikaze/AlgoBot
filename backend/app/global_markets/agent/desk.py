@@ -60,8 +60,18 @@ def _day_start(day: dt.date) -> dt.datetime:
 
 
 def looks_today(now: dt.datetime) -> int:
-    start = _day_start(trading_day(now))
-    return len(db().select(TABLE, {"symbol": eq(SYMBOL), "created_at": f"gte.{_iso(start)}"}, columns="id"))
+    """Looks in the part of the day `now` is in: the Asian part (reopen to the entry window) and the entry window each have
+    their own allowance, so quiet Asian hours never use up London's and New York's looks."""
+    day = trading_day(now)
+    start, w = _day_start(day), day_window(day)
+    if w is None:
+        return 0
+    if now < w.entry_start:
+        lo, hi = start, w.entry_start
+    else:
+        lo, hi = w.entry_start, w.entry_end + dt.timedelta(hours=12)
+    rows = db().select(TABLE, {"symbol": eq(SYMBOL), "created_at": f"gte.{_iso(lo)}"}, columns="id,created_at")
+    return sum(1 for r in rows if dt.datetime.fromisoformat(r["created_at"]) < hi)
 
 
 def _market(symbol: str, source: str) -> dict:
@@ -92,13 +102,15 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
         m = market_status(now)
         w = day_window(m.trading_day) if m.is_open else None
         in_window = bool(w and w.entry_start <= now < w.entry_end)
+        in_asia = bool(w and now < w.entry_start and s.global_agent_asia_looks > 0)
         if not m.is_open:
             state.update(status=f"waiting: {m.reason or 'the market is closed'}")
             if force:
                 raise AgentError(f"the market is closed ({m.reason or 'closed'}): there is nothing to trade")
             return None
-        if not in_window and not force:
-            state.update(status="waiting: outside the entry window (08:00 London to 11:00 New York)")
+        if not in_window and not in_asia and not force:
+            state.update(status="waiting: outside the watch hours (the 18:00 New York reopen to 11:00 New York)"
+                         if s.global_agent_asia_looks > 0 else "waiting: outside the entry window (08:00 London to 11:00 New York)")
             return None
         source = feed.default_source()
         market = bars_by_tf if bars_by_tf is not None else _market(SYMBOL, source)
@@ -119,11 +131,14 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             state.update(status=f"watching: cooling down (one look every {s.global_agent_cooldown_minutes} minutes)")
             return None
         used = looks_today(now)
-        if used >= s.global_agent_looks_per_day:
-            state.update(status=f"resting: today's {s.global_agent_looks_per_day} looks are used", looks_today=used)
+        allowance = s.global_agent_looks_per_day if not (w and now < w.entry_start) else s.global_agent_asia_looks
+        part = "today's" if allowance == s.global_agent_looks_per_day and not (w and now < w.entry_start) else "the Asian session's"
+        if used >= allowance:
+            state.update(status=f"resting: {part} {allowance} looks are used", looks_today=used)
             if force:
-                raise AgentError(f"today's {s.global_agent_looks_per_day} looks are used; the count resets with the "
-                                 "trading day (17:00 New York)")
+                raise AgentError(f"{part} {allowance} looks are used; "
+                                 + ("more start when the entry window opens (08:00 London)" if part != "today's"
+                                    else "the count resets with the trading day (17:00 New York)"))
             return None
         state.update(last_facts=facts, last_look=now)
         try:
@@ -134,7 +149,8 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             if force:
                 raise AgentError(str(e))
             return None
-        state.update(status="watching", error=None, looks_today=used + 1)
+        state.update(status="watching the Asian session" if w and now < w.entry_start else "watching", error=None,
+                     looks_today=used + 1)
         return idea
 
 

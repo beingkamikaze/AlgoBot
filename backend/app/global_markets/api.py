@@ -317,6 +317,7 @@ async def agent_desk(user: User = Depends(current_user)) -> dict:
         st["last_look"] = st["last_look"].isoformat()
     return {"ideas": ideas, "state": st, "record": await _desk(desk.record, set(taken)), "market_open": m.is_open,
             "in_window": bool(w and w.entry_start <= now < w.entry_end), "enabled": s.global_agent_enabled,
+            "in_asia": bool(w and now < w.entry_start and s.global_agent_asia_looks > 0), "asia_looks": s.global_agent_asia_looks,
             "ai_ready": s.llm_configured, "looks_per_day": s.global_agent_looks_per_day,
             "cooldown_minutes": s.global_agent_cooldown_minutes, "idea_minutes": desk.IDEA_MINUTES}
 

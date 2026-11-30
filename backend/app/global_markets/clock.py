@@ -28,6 +28,7 @@ EARLY_CLOSE = dt.time(13, 0)            # New York
 LONDON_SESSION_START = dt.time(8, 0)    # London
 NEW_YORK_SESSION_START = dt.time(8, 0)  # New York
 FLAT_BEFORE_CLOSE = dt.timedelta(minutes=15)
+EVENING_START = dt.time(17, 0)          # London: an entry start this late belongs to the evening before the trading day
 
 
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
@@ -217,7 +218,10 @@ def day_window(day: dt.date, window: TradingWindow = TradingWindow()) -> DayWind
     if bounds is None:
         return None
     flat_by = min(dt.datetime.combine(day, window.flat_by, NEW_YORK), bounds[1] - FLAT_BEFORE_CLOSE)
-    return DayWindow(entry_start=dt.datetime.combine(day, window.entry_start, LONDON),
+    # an evening start (from 17:00 London) is the evening before: 23:00 London is the 18:00 New York reopen
+    start_day = day - dt.timedelta(days=1) if window.entry_start >= EVENING_START else day
+    entry_start = max(dt.datetime.combine(start_day, window.entry_start, LONDON), bounds[0])
+    return DayWindow(entry_start=entry_start,
                      entry_end=min(dt.datetime.combine(day, window.entry_end, NEW_YORK), flat_by),
                      flat_by=flat_by)
 

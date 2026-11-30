@@ -136,8 +136,11 @@ def _money_line(e: dict | None) -> list[str]:
         return []
     if not e.get("lots"):
         return [f"<b>Size:</b> {esc(e.get('note') or 'too big for your limits')}"]
-    return [f"<b>If taken now:</b> {e['lots']:g} lots · <b>lose {_usd(e['loss_at_stop'])}</b> at the stop · "
-            f"<b>make {_usd(e['gain_at_target'])}</b> at the target (after costs)"]
+    out = [f"<b>If taken now:</b> {e['lots']:g} lots · <b>lose {_usd(e['loss_at_stop'])}</b> at the stop · "
+           f"<b>make {_usd(e['gain_at_target'])}</b> at the target (after costs)"]
+    if e.get("window_note"):
+        out.append(f"⚠️ {esc(e['window_note'][:1].upper() + e['window_note'][1:])}.")
+    return out
 
 
 def idea_text(idea: dict, estimate: dict | None = None) -> str:

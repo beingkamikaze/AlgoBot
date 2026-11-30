@@ -65,6 +65,7 @@ function IdeaCard({ idea, now, onTicket }: { idea: AgentIdea; now: number; onTic
               <span className="text-2xs text-subtle">after costs, sized from your ${idea.estimate.max_loss_limit} max loss; the ticket prices it again</span>
             </>
           ) : <span className="text-warn">{idea.estimate.note}</span>}
+          {idea.estimate.window_note && <span className="basis-full text-2xs text-warn">Asian session: {idea.estimate.window_note}.</span>}
         </div>
       )}
       <div className="space-y-2 px-3 py-2.5 text-[12.5px]">
@@ -179,7 +180,7 @@ export function GlobalAgentView() {
         subtitle="GPT-5 watches live gold, looks when something happens, and proposes a trade or passes. A second agent argues against each idea. You decide."
         actions={data && (
           <div className="flex items-center gap-2">
-            <Badge tone={data.market_open ? "up" : "neutral"}>{data.market_open ? (data.in_window ? "In the entry window" : "Market open") : "Market closed"}</Badge>
+            <Badge tone={data.market_open ? "up" : "neutral"}>{data.market_open ? (data.in_window ? "In the entry window" : data.in_asia ? "Asian session: watching" : "Market open") : "Market closed"}</Badge>
             <button className="btn btn-primary" disabled={asking || !data.market_open || !data.ai_ready || !data.enabled} onClick={askNow}>
               {asking ? "Looking…" : "Ask the agent now"}
             </button>
@@ -199,7 +200,7 @@ export function GlobalAgentView() {
       <div className="mt-4">
         <StatStrip cols={4}>
           <Stat label="Agent" value={<span className="text-[14px]">{st?.status ?? "–"}</span>} loading={!data} />
-          <Stat label="Looks today" value={data ? `${st?.looks_today ?? 0} of ${data.looks_per_day}` : "–"} sub={data && `at most one every ${data.cooldown_minutes} min`} loading={!data} />
+          <Stat label={data?.in_asia ? "Asian looks" : "Looks today"} value={data ? `${st?.looks_today ?? 0} of ${data.in_asia ? data.asia_looks : data.looks_per_day}` : "–"} sub={data && `at most one every ${data.cooldown_minutes} min`} loading={!data} />
           <Stat label="Last look" value={st?.last_look ? `${time(st.last_look)} IST` : "–"} loading={!data} />
           <Stat label="Ideas so far, average if taken" value={data?.record.all.judged ? <RValue v={data.record.all.avg_r ?? null} /> : "–"}
             sub={data && `${data.record.all.ideas} trade ideas from ${data.record.looks} looks`} loading={!data} />
@@ -216,7 +217,8 @@ export function GlobalAgentView() {
           <Panel title="Trade ideas">
             {!data ? <SkeletonRows rows={3} /> : !trades.length ? (
               <Empty title="No trade ideas yet" icon={<IconSparkle size={16} />}>
-                The agent looks only inside the entry window (08:00 London to 11:00 New York, 13:30 to 21:30 IST in winter), when price crosses a
+                The agent watches from gold&apos;s reopen at 18:00 New York to 11:00 New York (04:30 to 21:30 IST in winter). The Asian hours,
+                before the entry window opens at 08:00 London, have their own small allowance of looks. It looks when price crosses a
                 key level, a big bar prints, a trend turns, a session opens, a headline lands or a US release comes out, and at least once an hour.
                 Passing is its normal answer. Each idea lasts {data.idea_minutes} minutes.
               </Empty>

@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     # The gold agent (paper): GPT-5 looks at the live market when something happens and proposes trades for you to confirm
     global_agent_enabled: bool = True
     global_agent_looks_per_day: int = 16      # each look is one strategist call (plus a reviewer call for a trade idea)
+    global_agent_asia_looks: int = 8          # extra looks from the 18:00 New York reopen until the entry window opens (0 = off)
     global_agent_cooldown_minutes: int = 15   # at most one look this often, unless you press "Ask the agent now"
 
     # Telegram approval: ideas and paper tickets on your phone, confirmed with a tap. Make a bot with @BotFather and put

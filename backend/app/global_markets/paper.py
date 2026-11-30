@@ -197,8 +197,22 @@ def idea_estimate(idea: dict, limits_row: dict | None) -> dict | None:
         return {"lots": 0.0, "note": f"the stop is too far for your max loss of ${lim.max_loss_per_trade:,.2f}: even the "
                                      "smallest lot would lose more"}
     m = money(inst, lots, entry, stop, target, COSTS)
-    return {"lots": lots, "entry": entry, "loss_at_stop": m["loss_at_stop"], "gain_at_target": m["gain_at_target"],
-            "costs": m["costs"], "max_loss_limit": lim.max_loss_per_trade}
+    out = {"lots": lots, "entry": entry, "loss_at_stop": m["loss_at_stop"], "gain_at_target": m["gain_at_target"],
+           "costs": m["costs"], "max_loss_limit": lim.max_loss_per_trade}
+    note = _outside_window(idea.get("created_at"), lim)
+    return {**out, "window_note": note} if note else out
+
+
+def _outside_window(made: str | None, lim: Limits) -> str | None:
+    """Ideas from the Asian session come before most people's entry window: say what taking one means."""
+    if not made:
+        return None
+    t = dt.datetime.fromisoformat(made)
+    w = day_window(trading_day(t), lim.window())
+    if w is None or t >= w.entry_start:
+        return None
+    return (f"made before your entry window opens ({w.entry_start.astimezone(IST):%H:%M} IST): its ticket is blocked by that "
+            "rule, and on paper you can only take it with an override on the app, recorded as rules not followed")
 
 
 def ticket_from_signal(user_id: str, signal_id: str) -> dict:

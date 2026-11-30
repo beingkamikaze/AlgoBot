@@ -170,10 +170,10 @@ export type AgentIdea = {
   outcome: { status: string; exit?: number; reason?: string; r?: number; exit_at?: string; note?: string } | null;
   your_ticket?: GlobalOrder["state"] | null; facts?: Record<string, unknown>;
   /** sized the way a ticket would be, from your max loss per trade, at the price the agent saw */
-  estimate?: { lots: number; entry?: number; loss_at_stop?: number; gain_at_target?: number; costs?: number; max_loss_limit?: number; note?: string } | null;
+  estimate?: { lots: number; entry?: number; loss_at_stop?: number; gain_at_target?: number; costs?: number; max_loss_limit?: number; note?: string; window_note?: string } | null;
 };
 export type AgentDesk = {
-  ideas: AgentIdea[]; market_open: boolean; in_window: boolean; enabled: boolean; ai_ready: boolean; looks_per_day: number;
+  ideas: AgentIdea[]; market_open: boolean; in_window: boolean; in_asia: boolean; asia_looks: number; enabled: boolean; ai_ready: boolean; looks_per_day: number;
   cooldown_minutes: number; idea_minutes: number;
   state: { status: string; error: string | null; last_look: string | null; looks_today: number };
   record: { looks: number; all: AgentGroup; passed_checks: AgentGroup; vetoed: AgentGroup; you_took: AgentGroup; note: string };

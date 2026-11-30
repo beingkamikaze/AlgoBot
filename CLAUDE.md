@@ -12,7 +12,7 @@ live signal scanner (`global_markets/scanner.py`) at fixed settings; its signals
 used to choose settings. A second exception, the user's choice on 22 Nov 2026: the gold agent (`global_markets/agent/`, paper only). GPT-5 makes
 up trades from the live market, a reviewer agent and code checks can veto, the risk engine sizes, the user confirms. Its ideas
 cannot be backtested (the model has seen past prices), so they always grade low, their only evidence is the desk's forward
-record, and they are never used to choose settings. Agents never size, approve or place orders.
+record, and they are never used to choose settings. Since 30 Nov 2026 (the user's choice) it also watches the Asian hours from the 18:00 New York reopen, on its own allowance of looks. Agents never size, approve or place orders.
 
 ## Run and test
 

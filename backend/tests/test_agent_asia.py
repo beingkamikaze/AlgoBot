@@ -1,0 +1,66 @@
+"""The gold agent watches the Asian session on its own small allowance; Asian ideas say they fall before your entry window."""
+
+from __future__ import annotations
+
+import datetime as dt
+from types import SimpleNamespace
+
+import pytest
+
+from app.global_markets import paper
+from app.global_markets.clock import IST, TradingWindow, day_window
+from app.global_markets.risk import Limits
+from app.telegram import service as tg
+
+from .test_global_agent import NOW, TUE_OPEN, FakeModel, buy, fdb, look  # noqa: F401 - fixtures used by name
+from app.global_markets.agent import desk
+
+UTC = dt.timezone.utc
+ASIA = dt.datetime(2026, 11, 3, 1, 0, tzinfo=UTC)          # 06:30 IST Tuesday: after the reopen, before London
+
+
+def settings(asia=8):
+    return SimpleNamespace(global_agent_enabled=True, llm_configured=True, global_agent_looks_per_day=16,
+                           global_agent_cooldown_minutes=15, global_agent_asia_looks=asia)
+
+
+def test_an_evening_entry_start_means_the_reopen_and_the_default_is_unchanged():
+    day = dt.date(2026, 11, 3)
+    assert day_window(day).entry_start == dt.datetime(2026, 11, 3, 8, 0, tzinfo=UTC)
+    w = day_window(day, TradingWindow(entry_start=dt.time(23, 0)))
+    assert w.entry_start == TUE_OPEN and w.entry_start.astimezone(IST).strftime("%H:%M") == "04:30"
+    early = day_window(day, TradingWindow(entry_start=dt.time(21, 0)))       # before the reopen: never earlier than it
+    assert early.entry_start == TUE_OPEN
+
+
+def test_the_agent_looks_in_the_asian_session_on_its_own_allowance(fdb, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(desk, "get_settings", lambda: settings())
+    model = FakeModel()
+    assert look(ASIA, model) is not None and desk.state["status"] == "watching the Asian session"
+    for r in fdb.tables[desk.TABLE]:
+        r["created_at"] = ASIA.isoformat()                                  # the fake database stamps the real clock
+    assert desk.looks_today(ASIA) == 1 and desk.looks_today(NOW) == 0       # London's 16 are untouched
+    monkeypatch.setattr(desk, "looks_today", lambda now: 8)
+    with pytest.raises(desk.AgentError, match="the Asian session's 8 looks are used; more start when the entry window opens"):
+        look(ASIA + dt.timedelta(minutes=30), FakeModel(), force=True)
+
+
+def test_with_no_asian_allowance_it_waits_for_london(fdb, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(desk, "get_settings", lambda: settings(asia=0))
+    assert look(ASIA, FakeModel()) is None and "outside the entry window" in desk.state["status"]
+
+
+def test_an_asian_idea_says_it_falls_before_your_entry_window():
+    idea = {"kind": "trade", "symbol": "XAUUSD", "side": "buy", "ref_price": 4000.0, "stop": 3994.0, "target": 4012.0,
+            "created_at": ASIA.isoformat()}
+    e = paper.idea_estimate(idea, {"max_loss_per_trade": 20})
+    assert "before your entry window opens (13:30 IST)" in e["window_note"] and "override" in e["window_note"]
+    assert "window_note" not in paper.idea_estimate({**idea, "created_at": NOW.isoformat()}, {"max_loss_per_trade": 20})
+    opened = Limits(entry_start_london=dt.time(23, 0)).to_dict()
+    assert "window_note" not in paper.idea_estimate(idea, {**opened, "max_loss_per_trade": 20})   # your window starts at the reopen
+    assert "⚠️ Made before your entry window opens (13:30 IST)" in "\n".join(tg._money_line(e))
+
+
+def test_the_strategist_is_told_about_thin_asian_hours():
+    from app.global_markets.agent import brain
+    assert '"asia"' in brain.STRATEGIST and "do not chase" in brain.STRATEGIST
