@@ -19,9 +19,10 @@ UTC = dt.timezone.utc
 ASIA = dt.datetime(2026, 11, 3, 1, 0, tzinfo=UTC)          # 06:30 IST Tuesday: after the reopen, before London
 
 
-def settings(asia=8):
+def settings(asia=8, late=8):
     return SimpleNamespace(global_agent_enabled=True, llm_configured=True, global_agent_looks_per_day=16,
-                           global_agent_cooldown_minutes=15, global_agent_asia_looks=asia)
+                           global_agent_cooldown_minutes=15, global_agent_asia_looks=asia,
+                           global_agent_late_looks=late)
 
 
 def test_an_evening_entry_start_means_the_reopen_and_the_default_is_unchanged():
@@ -41,13 +42,13 @@ def test_the_agent_looks_in_the_asian_session_on_its_own_allowance(fdb, monkeypa
         r["created_at"] = ASIA.isoformat()                                  # the fake database stamps the real clock
     assert desk.looks_today(ASIA) == 1 and desk.looks_today(NOW) == 0       # London's 16 are untouched
     monkeypatch.setattr(desk, "looks_today", lambda now: 8)
-    with pytest.raises(desk.AgentError, match="the Asian session's 8 looks are used; more start when the entry window opens"):
+    with pytest.raises(desk.AgentError, match="the Asian hours' 8 looks are used; more start when the main window opens"):
         look(ASIA + dt.timedelta(minutes=30), FakeModel(), force=True)
 
 
 def test_with_no_asian_allowance_it_waits_for_london(fdb, monkeypatch):  # noqa: F811
     monkeypatch.setattr(desk, "get_settings", lambda: settings(asia=0))
-    assert look(ASIA, FakeModel()) is None and "outside the entry window" in desk.state["status"]
+    assert look(ASIA, FakeModel()) is None and "outside the agent's hours (08:00 London to 16:00 New York)" in desk.state["status"]
 
 
 def test_an_asian_idea_says_it_falls_before_your_entry_window():
@@ -64,3 +65,28 @@ def test_an_asian_idea_says_it_falls_before_your_entry_window():
 def test_the_strategist_is_told_about_thin_asian_hours():
     from app.global_markets.agent import brain
     assert '"asia"' in brain.STRATEGIST and "do not chase" in brain.STRATEGIST
+
+
+LATE = dt.datetime(2026, 11, 3, 18, 0, tzinfo=UTC)          # 13:00 New York: after the main window
+
+
+def test_the_agent_watches_the_late_hours_on_their_own_allowance_and_plans_for_a_16_30_flat_by(fdb, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(desk, "get_settings", lambda: settings())
+    assert desk.part(LATE)[0] == "late" and desk.part(NOW)[0] == "main" and desk.part(ASIA)[0] == "asia"
+    assert desk.part(dt.datetime(2026, 11, 3, 21, 5, tzinfo=UTC)) is None             # 16:05 New York: done for the day
+    idea = look(LATE, FakeModel())
+    assert idea is not None and desk.state["status"] == "watching the late hours"
+    assert idea["facts"]["window"]["flat_by_ny"] == "16:30"
+    monkeypatch.setattr(desk, "get_settings", lambda: settings(late=0))
+    assert desk.part(LATE) is None and look(LATE + dt.timedelta(minutes=30), FakeModel()) is None
+
+
+def test_an_old_idea_is_judged_by_the_flat_by_it_was_made_with():
+    from .test_global_agent import market
+    made = dt.datetime(2026, 11, 3, 16, 0, tzinfo=UTC)                     # 11:00 New York
+    base = {"created_at": made.isoformat(), "side": "buy", "ref_price": 4000.0, "stop": 3900.0, "target": 4500.0}
+    bars = market(dt.datetime(2026, 11, 3, 22, 0, tzinfo=UTC))["1m"]
+    old = desk.outcome({**base, "facts": {"window": {"flat_by_ny": "13:00"}}}, bars, dt.datetime(2026, 11, 4, tzinfo=UTC))
+    new = desk.outcome({**base, "facts": {"window": {"flat_by_ny": "16:30"}}}, bars, dt.datetime(2026, 11, 4, tzinfo=UTC))
+    assert old["reason"] == new["reason"] == "flat-by" and old["exit_at"].startswith("2026-11-03T18:00")
+    assert new["exit_at"].startswith("2026-11-03T21:30")                    # 16:30 New York in winter

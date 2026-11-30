@@ -180,7 +180,7 @@ export function GlobalAgentView() {
         subtitle="GPT-5 watches live gold, looks when something happens, and proposes a trade or passes. A second agent argues against each idea. You decide."
         actions={data && (
           <div className="flex items-center gap-2">
-            <Badge tone={data.market_open ? "up" : "neutral"}>{data.market_open ? (data.in_window ? "In the entry window" : data.in_asia ? "Asian session: watching" : "Market open") : "Market closed"}</Badge>
+            <Badge tone={data.market_open ? "up" : "neutral"}>{data.market_open ? (data.part ? { asia: "Asian hours: watching", main: "Main window: watching", late: "Late hours: watching" }[data.part] : "Market open: not watching") : "Market closed"}</Badge>
             <button className="btn btn-primary" disabled={asking || !data.market_open || !data.ai_ready || !data.enabled} onClick={askNow}>
               {asking ? "Looking…" : "Ask the agent now"}
             </button>
@@ -200,7 +200,7 @@ export function GlobalAgentView() {
       <div className="mt-4">
         <StatStrip cols={4}>
           <Stat label="Agent" value={<span className="text-[14px]">{st?.status ?? "–"}</span>} loading={!data} />
-          <Stat label={data?.in_asia ? "Asian looks" : "Looks today"} value={data ? `${st?.looks_today ?? 0} of ${data.in_asia ? data.asia_looks : data.looks_per_day}` : "–"} sub={data && `at most one every ${data.cooldown_minutes} min`} loading={!data} />
+          <Stat label={data?.part === "asia" ? "Asian looks" : data?.part === "late" ? "Late looks" : "Looks today"} value={data ? `${st?.looks_today ?? 0} of ${data.part === "asia" ? data.asia_looks : data.part === "late" ? data.late_looks : data.looks_per_day}` : "–"} sub={data && `at most one every ${data.cooldown_minutes} min`} loading={!data} />
           <Stat label="Last look" value={st?.last_look ? `${time(st.last_look)} IST` : "–"} loading={!data} />
           <Stat label="Ideas so far, average if taken" value={data?.record.all.judged ? <RValue v={data.record.all.avg_r ?? null} /> : "–"}
             sub={data && `${data.record.all.ideas} trade ideas from ${data.record.looks} looks`} loading={!data} />
@@ -217,8 +217,8 @@ export function GlobalAgentView() {
           <Panel title="Trade ideas">
             {!data ? <SkeletonRows rows={3} /> : !trades.length ? (
               <Empty title="No trade ideas yet" icon={<IconSparkle size={16} />}>
-                The agent watches from gold&apos;s reopen at 18:00 New York to 11:00 New York (04:30 to 21:30 IST in winter). The Asian hours,
-                before the entry window opens at 08:00 London, have their own small allowance of looks. It looks when price crosses a
+                The agent watches from {data.hours} (in winter: from 04:30 IST to 02:30 IST the next morning). The Asian hours before 08:00 London
+                and the late hours after 11:00 New York each have their own small allowance of looks. It looks when price crosses a
                 key level, a big bar prints, a trend turns, a session opens, a headline lands or a US release comes out, and at least once an hour.
                 Passing is its normal answer. Each idea lasts {data.idea_minutes} minutes.
               </Empty>

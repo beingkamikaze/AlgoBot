@@ -13,7 +13,7 @@ import math
 import numpy as np
 
 from app.global_markets import macro, signals
-from app.global_markets.clock import IST, NEW_YORK, day_window, market_status, session_name
+from app.global_markets.clock import IST, NEW_YORK, TradingWindow, day_window, market_status, session_name
 from app.indicators import core
 from app.market.models import Bar
 
@@ -57,7 +57,7 @@ def trend(bars: list[Bar]) -> dict | None:
 
 
 def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, headlines: list[dict] | None = None,
-          symbol: str = "XAUUSD") -> dict | None:
+          symbol: str = "XAUUSD", window: TradingWindow | None = None) -> dict | None:
     """The facts for one look, or None when there are no closed bars to look at."""
     m1 = [b for b in bars_by_tf.get("1m", []) if b.complete and b.t + 60 <= now.timestamp()]
     m5 = [b for b in bars_by_tf.get("5m", []) if b.complete and b.t + 300 <= now.timestamp()]
@@ -66,7 +66,7 @@ def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, he
     last = m1[-1] if m1 else m5[-1]
     last_close_t = last.t + (60 if m1 else 300)
     status = market_status(now)
-    w = day_window(status.trading_day)
+    w = day_window(status.trading_day, window or TradingWindow())
     price = last.c
     lv = signals.levels(m1, now) if m1 else {}
     atr5 = signals.atr_5m(m1) if m1 else None

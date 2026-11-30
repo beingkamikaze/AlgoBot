@@ -85,7 +85,7 @@ def fdb(monkeypatch):
     monkeypatch.setattr(desk, "db", lambda: d)
     monkeypatch.setattr(desk, "get_settings", lambda: SimpleNamespace(
         global_agent_enabled=True, llm_configured=True, global_agent_looks_per_day=16, global_agent_cooldown_minutes=15,
-        global_agent_asia_looks=8))
+        global_agent_asia_looks=8, global_agent_late_looks=0))
     monkeypatch.setattr(desk, "chat_model", lambda: "gpt-5")
     monkeypatch.setattr(desk.feed, "default_source", lambda: "spot")
     desk.state.update(last_facts=None, last_look=None, status="", error=None)

@@ -173,7 +173,7 @@ export type AgentIdea = {
   estimate?: { lots: number; entry?: number; loss_at_stop?: number; gain_at_target?: number; costs?: number; max_loss_limit?: number; note?: string; window_note?: string } | null;
 };
 export type AgentDesk = {
-  ideas: AgentIdea[]; market_open: boolean; in_window: boolean; in_asia: boolean; asia_looks: number; enabled: boolean; ai_ready: boolean; looks_per_day: number;
+  ideas: AgentIdea[]; market_open: boolean; in_window: boolean; in_asia: boolean; asia_looks: number; late_looks: number; part: "asia" | "main" | "late" | null; hours: string; enabled: boolean; ai_ready: boolean; looks_per_day: number;
   cooldown_minutes: number; idea_minutes: number;
   state: { status: string; error: string | null; last_look: string | null; looks_today: number };
   record: { looks: number; all: AgentGroup; passed_checks: AgentGroup; vetoed: AgentGroup; you_took: AgentGroup; note: string };

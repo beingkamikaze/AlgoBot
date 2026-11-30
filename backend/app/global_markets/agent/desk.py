@@ -22,7 +22,7 @@ from app.config import get_settings
 from app.db import db, eq
 from app.global_markets import news, paper
 from app.global_markets.agent import brain, snapshot
-from app.global_markets.clock import day_window, market_status, session_bounds, trading_day
+from app.global_markets.clock import NEW_YORK, TradingWindow, day_window, market_status, session_bounds, trading_day
 from app.global_markets.costs import DEFAULT_SPREAD, CostModel
 from app.global_markets.data import feed
 
@@ -59,17 +59,51 @@ def _day_start(day: dt.date) -> dt.datetime:
     return b[0] if b else dt.datetime.combine(day, dt.time(0, 0), dt.timezone.utc)
 
 
-def looks_today(now: dt.datetime) -> int:
-    """Looks in the part of the day `now` is in: the Asian part (reopen to the entry window) and the entry window each have
-    their own allowance, so quiet Asian hours never use up London's and New York's looks."""
+MAIN_END = dt.time(11, 0)          # New York: the end of the main window (London and New York's busy hours)
+
+
+def watch_window() -> TradingWindow:
+    """The agent's hours on a trading day: entries from 08:00 London to 11:00 New York, or to 16:00 New York (flat by 16:30)
+    when it also watches the late hours. The Asian hours before 08:00 London come on top (see `part`)."""
+    if get_settings().global_agent_late_looks > 0:
+        return TradingWindow(entry_start=dt.time(8, 0), entry_end=dt.time(16, 0), flat_by=dt.time(16, 30))
+    return TradingWindow()
+
+
+def part(now: dt.datetime) -> tuple[str, dt.datetime, dt.datetime] | None:
+    """Which part of the trading day `now` is in: "asia" (reopen to 08:00 London), "main" (to 11:00 New York) or "late"
+    (to 16:00 New York), with its start and end. None outside them."""
     day = trading_day(now)
-    start, w = _day_start(day), day_window(day)
+    w = day_window(day, watch_window())
     if w is None:
+        return None
+    start = _day_start(day)
+    main_end = min(dt.datetime.combine(day, MAIN_END, NEW_YORK), w.entry_end)
+    for name, a, b in (("asia", start, w.entry_start), ("main", w.entry_start, main_end), ("late", main_end, w.entry_end)):
+        if a <= now < b:
+            return name, a, b
+    return None
+
+
+def hours_text() -> str:
+    s = get_settings()
+    start = "the 18:00 New York reopen" if s.global_agent_asia_looks > 0 else "08:00 London"
+    end = "16:00 New York" if s.global_agent_late_looks > 0 else "11:00 New York"
+    return f"{start} to {end}"
+
+
+def allowance(name: str) -> int:
+    s = get_settings()
+    return {"asia": s.global_agent_asia_looks, "main": s.global_agent_looks_per_day, "late": s.global_agent_late_looks}[name]
+
+
+def looks_today(now: dt.datetime) -> int:
+    """Looks in the part of the day `now` is in: the Asian hours, the main window and the late hours each have their own
+    allowance, so quiet hours never use up London's and New York's looks."""
+    p = part(now)
+    if p is None:
         return 0
-    if now < w.entry_start:
-        lo, hi = start, w.entry_start
-    else:
-        lo, hi = w.entry_start, w.entry_end + dt.timedelta(hours=12)
+    _, lo, hi = p
     rows = db().select(TABLE, {"symbol": eq(SYMBOL), "created_at": f"gte.{_iso(lo)}"}, columns="id,created_at")
     return sum(1 for r in rows if dt.datetime.fromisoformat(r["created_at"]) < hi)
 
@@ -100,21 +134,20 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             state.update(status="off: no language model is set up in backend/.env")
             return None
         m = market_status(now)
-        w = day_window(m.trading_day) if m.is_open else None
-        in_window = bool(w and w.entry_start <= now < w.entry_end)
-        in_asia = bool(w and now < w.entry_start and s.global_agent_asia_looks > 0)
+        here = part(now) if m.is_open else None
+        if here and allowance(here[0]) <= 0:
+            here = None
         if not m.is_open:
             state.update(status=f"waiting: {m.reason or 'the market is closed'}")
             if force:
                 raise AgentError(f"the market is closed ({m.reason or 'closed'}): there is nothing to trade")
             return None
-        if not in_window and not in_asia and not force:
-            state.update(status="waiting: outside the watch hours (the 18:00 New York reopen to 11:00 New York)"
-                         if s.global_agent_asia_looks > 0 else "waiting: outside the entry window (08:00 London to 11:00 New York)")
+        if here is None and not force:
+            state.update(status="waiting: outside the agent's hours (" + hours_text() + ")")
             return None
         source = feed.default_source()
         market = bars_by_tf if bars_by_tf is not None else _market(SYMBOL, source)
-        facts = snapshot.build(now, market, source=source,
+        facts = snapshot.build(now, market, source=source, window=watch_window(),
                                headlines=headlines if headlines is not None else _headlines(SYMBOL), symbol=SYMBOL)
         if facts is None:
             state.update(status="waiting: no closed bars yet")
@@ -131,14 +164,17 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             state.update(status=f"watching: cooling down (one look every {s.global_agent_cooldown_minutes} minutes)")
             return None
         used = looks_today(now)
-        allowance = s.global_agent_looks_per_day if not (w and now < w.entry_start) else s.global_agent_asia_looks
-        part = "today's" if allowance == s.global_agent_looks_per_day and not (w and now < w.entry_start) else "the Asian session's"
-        if used >= allowance:
-            state.update(status=f"resting: {part} {allowance} looks are used", looks_today=used)
+        name = here[0] if here else "main"
+        cap = allowance(name)
+        label = {"asia": "the Asian hours'", "main": "today's", "late": "the late hours'"}[name]
+        if used >= cap:
+            state.update(status=f"resting: {label} {cap} looks are used", looks_today=used)
             if force:
-                raise AgentError(f"{part} {allowance} looks are used; "
-                                 + ("more start when the entry window opens (08:00 London)" if part != "today's"
-                                    else "the count resets with the trading day (17:00 New York)"))
+                more = {"asia": "more start when the main window opens (08:00 London)",
+                        "main": "more start at 11:00 New York" if allowance("late") > 0 else
+                                "the count resets with the trading day (17:00 New York)",
+                        "late": "the count resets with the trading day (17:00 New York)"}[name]
+                raise AgentError(f"{label} {cap} looks are used; {more}")
             return None
         state.update(last_facts=facts, last_look=now)
         try:
@@ -149,8 +185,8 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             if force:
                 raise AgentError(str(e))
             return None
-        state.update(status="watching the Asian session" if w and now < w.entry_start else "watching", error=None,
-                     looks_today=used + 1)
+        state.update(status={"asia": "watching the Asian session", "late": "watching the late hours"}.get(name, "watching"),
+                     error=None, looks_today=used + 1)
         return idea
 
 
@@ -244,7 +280,8 @@ def outcome(idea: dict, bars: list, now: dt.datetime) -> dict | None:
     """What the idea would have done if taken at its price when it was made: the stop, the target or the flat-by exit, with
     the same assumed spread and slippage as paper trading. None while it is still running."""
     made = dt.datetime.fromisoformat(idea["created_at"])
-    w = day_window(trading_day(made))
+    flat = ((idea.get("facts") or {}).get("window") or {}).get("flat_by_ny")      # the flat-by the agent planned for
+    w = day_window(trading_day(made), TradingWindow(flat_by=dt.time.fromisoformat(flat)) if flat else TradingWindow())
     if w is None:
         return {"status": "no trading day"}
     long = idea["side"] == "buy"
