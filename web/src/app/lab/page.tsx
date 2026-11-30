@@ -151,6 +151,14 @@ export default function LabPage() {
                   <span className="font-medium text-fg">{p.hypothesis}</span>
                   <span className="ml-auto text-2xs text-subtle">{p.change.origin ?? "review"} · {new Date(p.created_at).toLocaleDateString("en-IN")}</span>
                 </header>
+                {p.change.kind === "gold" && (
+                  <p className="text-xs text-muted">
+                    <Badge tone="info">XAUUSD</Badge>{" "}
+                    {p.evidence?.in_sample && <>Research days: <span className="num text-fg">{p.evidence.in_sample.expectancy_r ?? "–"}R</span> a trade over {p.evidence.in_sample.trades ?? 0} trades. </>}
+                    {p.evidence?.why_not && <span className="text-warn">No test: {p.evidence.why_not}</span>}
+                    {!p.change.params || !Object.keys(p.change.params).length ? <span className="ml-1">Tested as it is, against not trading.</span> : null}
+                  </p>
+                )}
                 {p.change.params
                   ? <p className="text-xs text-muted">Change: <span className="num text-fg">{p.change.strategy}</span>{" "}{Object.entries(p.change.params).map(([k, v]) => <span key={k} className="num mr-1 rounded-sm bg-raised px-1.5 py-0.5 text-accent">{k} = {String(v)}</span>)}{p.change.translation && <span className="mt-1 block text-subtle">{p.change.translation}</span>}</p>
                   : <p className="text-xs text-muted">Suggested: {p.change.change} (not yet a concrete parameter change)</p>}
@@ -158,9 +166,11 @@ export default function LabPage() {
                 <TestResult p={p} />
                 <div className="flex flex-wrap gap-2">
                   {!p.change.params && p.status === "new" && <button disabled={busy !== null} onClick={() => run(`t-${p.id}`, `/lab/proposals/${p.id}/translate`)} className="btn btn-sm"><IconSparkle size={13} />{busy === `t-${p.id}` ? "Translating…" : "Make it testable (GPT-5)"}</button>}
-                  {p.change.params && ["new", "failed"].includes(p.status) && <button disabled={busy !== null} onClick={() => run(`x-${p.id}`, `/lab/proposals/${p.id}/test`)} className="btn btn-sm">{p.test ? "Test again" : "Test it"}</button>}
+                  {p.change.params && ["new", "failed"].includes(p.status) && (p.change.kind !== "gold" || (p.evidence?.eligible && !p.test)) && <button disabled={busy !== null} onClick={() => run(`x-${p.id}`, `/lab/proposals/${p.id}/test`)} className="btn btn-sm">{p.test ? "Test again" : "Test it"}</button>}
                   {p.status === "passed" && <button disabled={busy !== null} onClick={async () => {
-                    if (await confirm({ title: "Approve this version for paper trading?", body: "It becomes a strategy version you can pick on Signals and Backtests. It is retired automatically if it loses after 20 paper trades.", confirm: "Approve", tone: "primary" }))
+                    if (await confirm(p.change.kind === "gold"
+                      ? { title: "Approve this gold strategy?", body: "It joins the XAUUSD scanner (a change runs as its own version next to the original), graded by its held-back record. Signals still need your ticket and confirmation.", confirm: "Approve", tone: "primary" }
+                      : { title: "Approve this version for paper trading?", body: "It becomes a strategy version you can pick on Signals and Backtests. It is retired automatically if it loses after 20 paper trades.", confirm: "Approve", tone: "primary" }))
                       run(`a-${p.id}`, `/lab/proposals/${p.id}/approve`);
                   }} className="btn btn-primary btn-sm">Approve: paper-trade this version</button>}
                   {!["approved", "rejected"].includes(p.status) && <button disabled={busy !== null} onClick={() => run(`r-${p.id}`, `/lab/proposals/${p.id}/reject`)} className="btn btn-ghost btn-sm">Reject</button>}

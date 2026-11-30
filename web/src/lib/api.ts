@@ -510,8 +510,9 @@ export type LabTest = {
 };
 export type LabProposal = {
   id: string; hypothesis: string; status: string; created_at: string;
-  change: { strategy?: string; params?: Record<string, number | boolean>; change?: string; origin?: string; translation?: string };
-  evidence: { tested?: boolean; note?: string; not_testable?: string } | null; test: LabTest | null;
+  change: { strategy?: string; params?: Record<string, number | boolean>; change?: string; origin?: string; translation?: string; kind?: string };
+  evidence: { tested?: boolean; note?: string; not_testable?: string; eligible?: boolean; why_not?: string | null;
+              in_sample?: { trades?: number; expectancy_r?: number | null; profit_factor?: number | null } } | null; test: LabTest | null;
 };
 export type StrategyVersion = { id: string; strategy_id: string; version: string; params: Record<string, unknown>; status: string; user_id: string | null; note?: string | null; paper_trades: number; paper_average_r: number | null };
 export type LabData = { proposals: LabProposal[]; variants: StrategyVersion[]; tests_this_month: number; rules: Record<string, number> };

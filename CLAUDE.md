@@ -102,7 +102,8 @@ its own Lab path (`swing/lab.py`, scored in % per trade vs holding the universe)
 at its published default in December 2026.
 
 Choose settings only on trades before the held-back cutoff (first 70% of sessions); never look at held-back results while
-choosing; then run exactly one Lab test (`backend/app/lab/loop.py`) and report its verdict as is. Never tune parameters at
+choosing; then run exactly one Lab test (`backend/app/lab/loop.py`; gold: `backend/app/global_markets/lab.py`, kind "gold", only for a
+proposal that makes money on research days) and report its verdict as is. Never tune parameters at
 scan time: that fits noise.
 
 ## Web UI conventions

@@ -19,6 +19,7 @@ from app.global_markets.clock import IST, day_window, market_status
 from app.global_markets.costs import spread_by_hour
 from app.global_markets.data import backfill, check, feed, store, twelvedata, yahoo_futures
 from app.global_markets.data.bars import TF_SECONDS
+from app.global_markets.research_window import HELD_BACK_FROM
 from app.global_markets.instruments import resolve
 from app.global_markets.strategies.library import describe
 
@@ -297,6 +298,39 @@ async def ticket_from_signal(signal_id: str, user: User = Depends(current_user))
     """Turn a live signal into a paper ticket: the strategy's stop and its target in R from the ticket's own entry. It still
     needs the risk check and your confirmation."""
     return await _paper(paper.ticket_from_signal, user.id, signal_id)
+
+
+# ---------------------------------------------------------------- the gold Lab
+
+class GoldProposal(BaseModel):
+    strategy_id: str
+    params: dict = Field(default_factory=dict)
+    hypothesis: str = Field(default="", max_length=500)
+
+
+async def _lab(fn, *args):
+    from app.global_markets import lab
+    try:
+        return await run_in_threadpool(fn, *args)
+    except lab.GoldLabError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.get("/lab")
+async def gold_lab(user: User = Depends(current_user)) -> dict:
+    """Your gold Lab proposals (the test, approval and rejection happen on the Lab page, like every other Lab test)."""
+    from app.global_markets import lab
+    rows = await _lab(lambda: [r for r in db().select("proposals", {"user_id": eq(user.id)}, order="created_at.desc", limit=100)
+                               if (r.get("change") or {}).get("kind") == lab.KIND])
+    return {"proposals": rows, "tests_this_month": await _lab(lab.tests_this_month, user.id),
+            "held_back_from": HELD_BACK_FROM.isoformat()}
+
+
+@router.post("/lab/propose")
+async def gold_lab_propose(body: GoldProposal, user: User = Depends(current_user)) -> dict:
+    """Records a proposal with its research-days result (about a minute). Runs no held-back test."""
+    from app.global_markets import lab
+    return await _lab(lab.propose, user.id, body.strategy_id, body.params, body.hypothesis)
 
 
 # ---------------------------------------------------------------- the gold agent (paper)

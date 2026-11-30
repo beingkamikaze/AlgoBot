@@ -75,7 +75,8 @@ def test_at_least_most_of_them_fire_on_three_weeks_of_prices(m1):
 def test_the_vwap_pullback_is_research_only_and_the_scanner_skips_it(monkeypatch):
     assert {d["id"]: d["auto_scan"] for d in describe()}["vwap-pullback"] is False
     seen = []
-    monkeypatch.setattr(scanner, "make", lambda sid: seen.append(sid) or make(sid))
+    monkeypatch.setattr(scanner, "make", lambda sid, params=None: seen.append(sid) or make(sid, params))
+    monkeypatch.setattr(scanner, "_approved", lambda: [])
     monkeypatch.setattr(scanner, "market_status", lambda now: type("M", (), {"is_open": True, "trading_day": dt.date(2026, 11, 3)})())
     monkeypatch.setattr(scanner, "day_window", lambda day, w: type("W", (), {"entry_start": dt.datetime(2026, 11, 3, 8, tzinfo=dt.timezone.utc),
                                                                             "entry_end": dt.datetime(2026, 11, 3, 16, tzinfo=dt.timezone.utc)})())

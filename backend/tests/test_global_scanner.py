@@ -87,7 +87,8 @@ def test_the_scanner_never_trades_and_never_tunes():
     import inspect
     src = inspect.getsource(scanner)
     assert "paper." not in src.replace("paper trade", "") and "propose" not in src
-    assert "make(sid)" in src                                                    # each strategy at its fixed settings
+    assert "make(sid, params)" in src and "lab.approved()" in src               # fixed settings or a Lab-approved version
+    assert "for sid, cls in STRATEGIES.items() if cls.auto_scan]" in src        # the defaults: params {} for every strategy
 
 
 # ---------------------------------------------------------------- a ticket from a signal

@@ -28,3 +28,10 @@ def private_twelvedata_count(monkeypatch, tmp_path):
     from app.global_markets.data import twelvedata
     monkeypatch.setattr(twelvedata, "COUNT_FILE", tmp_path / "twelvedata_calls.json")
     monkeypatch.setattr(twelvedata, "_calls", {"day": None, "count": 0})
+
+
+@pytest.fixture(autouse=True)
+def no_real_gold_lab(monkeypatch):
+    """The gold scanner asks the Lab for approved versions: tests get none unless they supply some."""
+    from app.global_markets import lab
+    monkeypatch.setattr(lab, "approved", lambda: [])

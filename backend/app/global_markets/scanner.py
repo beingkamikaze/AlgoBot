@@ -89,10 +89,11 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
     d = db()
     stored: list[dict] = []
     frames: dict[str, Frame] = {}
-    for sid, cls in STRATEGIES.items():
-        if not cls.auto_scan:
-            continue                                            # research only (e.g. needs volume the live feeds lack)
-        strategy = make(sid)                                    # the fixed settings: never tuned here
+    approved = {(a["strategy"], a["version"]): a for a in _approved()}
+    runs = [(sid, cls, {}, "1") for sid, cls in STRATEGIES.items() if cls.auto_scan]     # research-only ones never scan live
+    runs += [(a["strategy"], STRATEGIES[a["strategy"]], a["params"], a["version"]) for a in approved.values() if a["params"]]
+    for sid, cls, params, version in runs:
+        strategy = make(sid, params)                            # fixed settings, or a Lab-approved version: never tuned here
         tf = strategy.timeframe
         if tf not in frames:
             raw = (bars_by_tf or {}).get(tf)
@@ -109,14 +110,20 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
             cand = strategy.check(f, i)
             if cand is None:
                 continue
-            if d.select("global_signals", {"strategy_id": eq(sid), "symbol": eq(symbol), "signal_ts": eq(closed.isoformat())}):
-                continue
+            this_version = version if params else cls.version
+            same_bar = d.select("global_signals", {"strategy_id": eq(sid), "symbol": eq(symbol), "signal_ts": eq(closed.isoformat())})
+            if any((x.get("strategy_version") or cls.version) == this_version for x in same_bar):
+                continue                                        # already stored (one signal per version and bar)
             if _signals_today(d, sid, symbol, m.trading_day) >= CFG.max_trades_per_day:
                 continue
             ref = float(f.c[i])
             risk = abs(ref - cand.stop)
             target = round(ref + cand.target_r * risk if cand.side == "buy" else ref - cand.target_r * risk, 2)
             ev, report = evidence_for(sid)
+            lab = approved.get((sid, version))
+            if lab is not None:
+                ev, report = [lab["evidence"]], {"verdict": {"text": "Passed its one held-back Lab test; graded on the held-back days."},
+                                                 "summary": {}}
             grade = grade_confidence(ev).value
             lots = max_lots(inst, ref, cand.stop, Limits())
             age = max(0, int(now.timestamp()) - close_t)
@@ -131,7 +138,7 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
                                 bars=feed.series(symbol, "1m", source).bars if bars_by_tf is None else bars_by_tf.get("1m", []),
                                 now=now, flat_by=w.flat_by, headlines=None, warnings=warnings, strategy=cls.name,
                                 confidence={"grade": grade, "why": _confidence_text(grade, ev, report)})
-            row = {"symbol": symbol, "strategy_id": sid, "strategy_version": cls.version, "side": cand.side, "timeframe": tf,
+            row = {"symbol": symbol, "strategy_id": sid, "strategy_version": this_version, "side": cand.side, "timeframe": tf,
                    "signal_ts": closed.isoformat(), "price_source": source, "ref_price": ref, "stop": cand.stop,
                    "target_r": cand.target_r, "state": "new",
                    "expires_at": dt.datetime.fromtimestamp(int(now.timestamp()) + DECIDE_SECONDS, dt.timezone.utc).isoformat(),
@@ -149,6 +156,11 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
                 except Exception as e:  # noqa: BLE001 - a broken message must not lose the signal
                     log.warning("signal listener failed: %s", e)
     return stored
+
+
+def _approved() -> list[dict]:
+    from app.global_markets import lab
+    return lab.approved()
 
 
 def expire(now: dt.datetime | None = None) -> int:

@@ -182,6 +182,12 @@ flat or slightly positive before costs; spread and slippage turn every one negat
 on a handful of trades: noticed after the fact, not a planned test, so not evidence. The scanner runs all but the VWAP pullback,
 each graded low, and ranks signals like NSE (open first, confidence, agreement between strategies within 30 minutes, conflicts).
 
+**The gold Lab (1 Dec 2026, `global_markets/lab.py`).** The one held-back test for gold, as a Lab proposal of kind "gold" on the Lab page,
+sharing the month's rising bar. Fixed before any held-back result: a test is earned only by a positive result on research days (30+
+trades); trades from 6 Feb 2025 decide it; a strategy as it is against not trading, a change against the original; the Lab's own
+verdict rules (`app/lab/verdict.py`, the NSE maths moved to a module with no NSE imports). An approved pass joins the scanner, graded
+on its held-back record. On 1 Dec 2026 none of the nine strategies has earned a test.
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a
