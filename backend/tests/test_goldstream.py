@@ -147,3 +147,14 @@ def test_the_stream_code_loads_no_nse_modules():
             "bad = ['app.core.calendar', 'app.market.ticks', 'app.market.kite', 'app.market.yahoo']; "
             "print([m for m in bad if m in sys.modules])")
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip() == "[]"
+
+
+def test_a_restart_reuses_the_saved_token_instead_of_buying_another(tmp_path):
+    s1, posts1, _ = stream(tmp_path, [[]])
+    with pytest.raises(ConnectionError):
+        s1.run_once(OPEN)
+    s2, posts2, sockets2 = stream(tmp_path, [[]])              # a new process, same budget file
+    with pytest.raises(ConnectionError):
+        s2.run_once(OPEN)
+    assert len(posts1) == 1 and posts2 == [] and sockets2[0].sent[0] == {"type": "auth", "token": "jwt1"}
+    assert gs.TokenBudget(tmp_path / "t.json").status(OPEN)["used"] == 1

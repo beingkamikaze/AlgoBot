@@ -61,6 +61,8 @@ record, and they are never used to choose settings. Since 30 Nov 2026 (the user'
 - 2026-11-30: macro filters on the three gold intraday strategies (`global_markets/macro_filter.py`: real yields, the dollar, both,
   gold's 12-month trend; FRED data dated two days before each trade; fixed in advance): all 12 filtered versions still lose.
   The series now feed the gold agent as background facts (`data/fred.py`).
+- 2026-11-30: volatility, positioning and fund-flow filters on the three gold intraday strategies (`positioning_filter.py`:
+  GVZ rising, GVZ high, speculators not crowded, GLD flows; fixed in advance): all 12 still lose. The data feeds the agent.
 - 2026-11-13: intraday Nifty short straddle (09:20 ATM, per-leg stop +25/30 %, optional move-to-cost, out 15:15) on
   ESTIMATED option prices (Black-76 + intraday VIX; `backend/app/fno_research/straddle.py`), in-sample 2021 to
   2025-02-04 only, no Lab test allowed. The verdict hangs on an unknown, how fast premium melts during the session:

@@ -24,7 +24,7 @@ from app.global_markets import news, paper
 from app.global_markets.agent import brain, snapshot
 from app.global_markets.clock import NEW_YORK, TradingWindow, day_window, market_status, session_bounds, trading_day
 from app.global_markets.costs import DEFAULT_SPREAD, CostModel
-from app.global_markets.data import feed, fred
+from app.global_markets.data import feed, fred, positioning
 
 log = logging.getLogger("global.agent")
 TABLE = "global_agent_ideas"
@@ -112,6 +112,13 @@ def _market(symbol: str, source: str) -> dict:
     return {tf: feed.series(symbol, tf, source).bars for tf in ("1m", "5m", "15m", "1h")}
 
 
+def _positioning() -> dict | None:
+    try:
+        return positioning.fresh()
+    except Exception:  # noqa: BLE001 - a look without positioning facts is still a look
+        return None
+
+
 def _macro() -> dict | None:
     try:
         return fred.fresh()
@@ -155,6 +162,7 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
         source = feed.default_source()
         market = bars_by_tf if bars_by_tf is not None else _market(SYMBOL, source)
         facts = snapshot.build(now, market, source=source, window=watch_window(), macro_series=_macro() if bars_by_tf is None else None,
+                               positioning_data=_positioning() if bars_by_tf is None else None,
                                headlines=headlines if headlines is not None else _headlines(SYMBOL), symbol=SYMBOL)
         if facts is None:
             state.update(status="waiting: no closed bars yet")

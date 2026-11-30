@@ -151,6 +151,15 @@ and gold's own 12-month trend. **All 12 filtered versions still lose after costs
 (Asian breakout -0.30R to -0.23R a trade, New York open range -0.057R to -0.040R, and hurt the failed break, -0.056R to -0.080R); the others
 were mixed; nothing reached zero. The same series now go to the gold agent as background facts (`facts.macro`, refreshed twice a day).
 
+**Volatility, positioning and fund-flow filters (30 Nov 2026, research only, `global_markets/positioning_filter.py`).** Data
+(`data/positioning.py`): CBOE's gold volatility index GVZ (FRED, from 2008), the CFTC's weekly managed-money positions in COMEX gold
+(from 2010, used only from the day after each Friday release) and GLD's tonnes of gold (SPDR, from 2004). Four filters fixed before
+the first run on the three strategies' research trades: GVZ rising over 5 days, GVZ above its 1-year median, no buys when speculators
+are in the top 20 % of 3 years (no sells in the bottom 20 %), and buys only while GLD's holdings grew over 20 days (sells while they
+shrank). **All 12 filtered versions still lose after costs.** Closest: the Asian breakout when volatility is high (-0.30R to
+-0.16R a trade) and the failed break with fund flows (-0.07R to -0.02R); rising volatility made all three worse. The same series now
+go to the gold agent as background facts (`facts.positioning`).
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

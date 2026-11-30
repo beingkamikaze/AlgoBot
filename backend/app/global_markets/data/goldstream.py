@@ -41,25 +41,30 @@ STATE_FILE = Path(__file__).resolve().parents[3] / "data" / "global" / "goldapi_
 
 
 class TokenBudget:
-    """Tokens taken this calendar month (UTC), saved to disk. A new token is allowed while today's share of what is left is
+    """Tokens taken this calendar month (UTC), saved to disk with the latest token itself (a short-lived connection pass, not
+    the account key) so a backend restart reuses it while it lasts. A new token is allowed while today's share of what is left is
     not used up: (left this month) / (days left, today included), at least 1 a day while any are left."""
 
     def __init__(self, path: Path | None = None, monthly: int = MONTHLY_TOKENS):
         self.path, self.monthly = path or STATE_FILE, monthly
         self.month, self.count, self.today, self.today_count = None, 0, None, 0
+        self.token: str | None = None
+        self.expires: float | None = None
         self._load()
 
     def _load(self) -> None:
         try:
             s = json.loads(self.path.read_text())
             self.month, self.count, self.today, self.today_count = s["month"], int(s["count"]), s.get("today"), int(s.get("today_count", 0))
+            self.token, self.expires = s.get("token"), s.get("expires")
         except (OSError, ValueError, KeyError):
             pass
 
     def _save(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"month": self.month, "count": self.count, "today": self.today, "today_count": self.today_count}))
+            self.path.write_text(json.dumps({"month": self.month, "count": self.count, "today": self.today, "today_count": self.today_count,
+                                             "token": self.token, "expires": self.expires}))
         except OSError:
             pass
 
@@ -80,11 +85,18 @@ class TokenBudget:
         self._roll(now)
         return self.count < self.monthly and self.today_count < self.daily_share(now)
 
-    def took(self, now: dt.datetime) -> None:
+    def took(self, now: dt.datetime, token: str | None = None, expires: float | None = None) -> None:
         self._roll(now)
         self.count += 1
         self.today_count += 1
+        self.token, self.expires = token, expires
         self._save()
+
+    def saved_token(self) -> tuple[str, float] | None:
+        """The last token and when it expires, if it has not yet: a backend restart reuses it instead of buying another."""
+        if self.token and self.expires and time.time() < self.expires - 30:
+            return self.token, self.expires
+        return None
 
     def status(self, now: dt.datetime) -> dict:
         self._roll(now)
@@ -144,6 +156,10 @@ class GoldStream:
 
     # ---------------------------------------------------------------- token
     def _get_token(self, now: dt.datetime) -> str | None:
+        if not self.token:
+            saved = self.budget.saved_token()                 # a token from before a restart is reused while it lasts
+            if saved:
+                self.token, self.token_expires = saved
         if self.token and time.time() < self.token_expires - 30:
             return self.token
         if not self.budget.may_take(now):
@@ -156,9 +172,9 @@ class GoldStream:
             body = r.text[:200] if hasattr(r, "text") else ""
             raise RuntimeError(f"GoldAPI token request failed ({r.status_code}): {body}")
         doc = r.json()
-        self.budget.took(now)
         self.token = doc["token"]
         self.token_expires = time.time() + int(doc.get("expiresIn") or 300)
+        self.budget.took(now, self.token, self.token_expires)
         self.state["token_lasts_seconds"] = int(doc.get("expiresIn") or 0)
         return self.token
 

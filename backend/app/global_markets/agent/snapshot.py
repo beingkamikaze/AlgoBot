@@ -13,7 +13,7 @@ import math
 import numpy as np
 
 from app.global_markets import macro, signals
-from app.global_markets.data import fred
+from app.global_markets.data import fred, positioning
 from app.global_markets.clock import IST, NEW_YORK, TradingWindow, day_window, market_status, session_name
 from app.indicators import core
 from app.market.models import Bar
@@ -58,7 +58,8 @@ def trend(bars: list[Bar]) -> dict | None:
 
 
 def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, headlines: list[dict] | None = None,
-          symbol: str = "XAUUSD", window: TradingWindow | None = None, macro_series: dict | None = None) -> dict | None:
+          symbol: str = "XAUUSD", window: TradingWindow | None = None, macro_series: dict | None = None,
+          positioning_data: dict | None = None) -> dict | None:
     """The facts for one look, or None when there are no closed bars to look at."""
     m1 = [b for b in bars_by_tf.get("1m", []) if b.complete and b.t + 60 <= now.timestamp()]
     m5 = [b for b in bars_by_tf.get("5m", []) if b.complete and b.t + 300 <= now.timestamp()]
@@ -95,6 +96,10 @@ def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, he
         wind = fred.wind_facts(macro_series, now.date())
         if wind:
             facts["macro"] = wind
+    if positioning_data is not None:
+        crowd = positioning.facts(positioning_data, now.date())
+        if crowd:
+            facts["positioning"] = crowd
     if w:
         facts["window"] = {"new_entries_until_ny": _ny(w.entry_end), "flat_by_ny": _ny(w.flat_by),
                            "flat_by_ist": w.flat_by.astimezone(IST).strftime("%H:%M"),

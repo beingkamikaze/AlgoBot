@@ -37,6 +37,8 @@ Rules:
 - If the prices are COMEX futures about 10 minutes late, a fast setup may already be gone: prefer to pass.
 - Gold usually moves against US real yields and the US dollar (facts.macro, daily data). A trade against both deserves a clear
   reason in the price action. These are background, not a signal on their own: the facts say how they tested.
+- facts.positioning (gold volatility, speculators' positioning from the weekly CFTC report, GLD fund holdings) is background
+  too: crowded positioning can make a move in the crowd's direction harder. Say so if it matters to the idea.
 - In the Asian session (the facts' session is "asia") trading is thinner and spreads are wider. A research test on past years
   found that a big move in the first 30 to 60 minutes after the 18:00 New York reopen did not keep going more often than it
   did: do not chase such a move just because it is big.
