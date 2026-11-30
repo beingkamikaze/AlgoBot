@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from app.global_markets import macro, signals
+from app.global_markets import macro, patterns, signals
 from app.global_markets.data import fred, positioning
 from app.global_markets.clock import IST, NEW_YORK, TradingWindow, day_window, market_status, session_name
 from app.indicators import core
@@ -92,6 +92,10 @@ def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, he
         "us_releases": [e.to_dict(now) for e in events],
         "headlines": [{"ist": h.get("ist"), "title": h.get("title")} for h in (headlines or [])[:5]],
     }
+    if m5:
+        pat = patterns.measure(m5, bars_by_tf.get("15m", []), now, atr5)
+        if pat:
+            facts["patterns"] = pat
     if macro_series is not None:
         wind = fred.wind_facts(macro_series, now.date())
         if wind:

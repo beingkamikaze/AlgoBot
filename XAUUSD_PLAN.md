@@ -165,6 +165,10 @@ against the same slot on the previous 20 trading days, fixed before the first ru
 breakout was worse (-0.37R a trade against -0.30R for all), the other two about the same; quiet bars about the same too. No live spot
 volume exists in our feeds, and this gives no reason to pay for one.
 
+**Patterns for the agent (30 Nov 2026, `global_markets/patterns.py`).** Code measures swing highs and lows (2 bars each side) and the
+15-minute structure, inside/engulfing/pin/doji candles on closed bars, the next London gold fix and the distance to the nearest swing
+levels, and the agent gets them as facts in place of reading raw bars. They describe the chart; none is tested as an edge.
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

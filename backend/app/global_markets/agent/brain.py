@@ -35,6 +35,9 @@ Rules:
 - The target must be at least 1.5 times as far from the last price as the stop, and reachable before the flat-by time.
 - Be careful from 30 minutes before to 15 minutes after a US release in the facts; say so if it affects the idea.
 - If the prices are COMEX futures about 10 minutes late, a fast setup may already be gone: prefer to pass.
+- facts.patterns are measured by code on closed bars (swing highs and lows, the 15-minute structure, candle patterns, the
+  next London gold fix, the nearest swing levels). Use them instead of reading patterns from the raw bars yourself, and name
+  the one you rely on. They describe the chart; none is a tested edge.
 - Gold usually moves against US real yields and the US dollar (facts.macro, daily data). A trade against both deserves a clear
   reason in the price action. These are background, not a signal on their own: the facts say how they tested.
 - facts.positioning (gold volatility, speculators' positioning from the weekly CFTC report, GLD fund holdings) is background
