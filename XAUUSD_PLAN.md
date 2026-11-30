@@ -134,6 +134,15 @@ spot, so it is not used for strategy results either.
 
 Possibly later: a slower hourly trend strategy, held overnight, once swap costs are modelled.
 
+**Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
+the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
+bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a
+drive of 1.5 or 2 times the usual, Mondays or every day, with the drive (momentum: stop at the range's far end, 2R target) or against
+it (fade: target the open). Out by 02:30 New York. **All 16 lose after costs.** Momentum: -0.12R to -0.41R a trade, win rates 24 to
+36 %. Fade (added after a first look, so weaker evidence): -0.02R to -0.39R; its best (Mondays, 30 minutes, 2x) is flat, +$26 over 88
+trades and -0.5R in 2022. Even the biggest drives (4 to 6 times usual) are a coin flip afterwards. On the raw numbers, a big first
+30 to 60 minutes was followed by more of the same only 33 to 49 % of the time. No Lab test spent: nothing to test.
+
 The first versions have no filters. Possible later filters are gold volatility `^GVZ`, dollar index `DX-Y.NYB` and session. A fixed
 no-entry window around US CPI, jobs and Fed releases comes with the macro calendar in X6; it is set once and never tuned, and adding it
 makes a new strategy version.

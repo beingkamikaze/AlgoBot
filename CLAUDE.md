@@ -52,6 +52,9 @@ record, and they are never used to choose settings. Agents never size, approve o
   plus a 60-minute time stop (-0.13R held back vs +0.07R default). The Lab's bar rises with each test in a calendar month.
 - 2026-11-11: `intraday_momentum` (first half-hour predicts 14:45-15:15, index futures) lost at all 8 in-sample
   settings (default -0.47R, 96 trades); no Lab test spent. Kept for research with `auto_scan = False`.
+- 2026-11-30: gold's opening drive after the 18:00 New York reopen (`global_markets/asia_open.py`, research days only, 16 settings
+  fixed in advance: momentum and fade, 30/60 minutes, Mondays or all days): all 16 lose after costs (momentum -0.12R to -0.41R,
+  fade -0.02R to -0.39R). No Lab test spent. Nothing scans for it.
 - 2026-11-13: intraday Nifty short straddle (09:20 ATM, per-leg stop +25/30 %, optional move-to-cost, out 15:15) on
   ESTIMATED option prices (Black-76 + intraday VIX; `backend/app/fno_research/straddle.py`), in-sample 2021 to
   2025-02-04 only, no Lab test allowed. The verdict hangs on an unknown, how fast premium melts during the session:
