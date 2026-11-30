@@ -132,7 +132,16 @@ failed break's stop is 0.5 × ATR beyond the failed move. Research days are 4 Ja
 2025** (`research_window.py`, 70 % of the 1,510 sessions). Recent `GC=F` data falls in the held-back days and moves almost exactly with
 spot, so it is not used for strategy results either.
 
-Possibly later: a slower hourly trend strategy, held overnight, once swap costs are modelled.
+**Daily trend, held overnight (30 Nov 2026, research only, `global_markets/daily_trend.py`).** Dukascopy daily bid and ask from 2003
+(`data/daily.py`; Sunday's evening joined to Monday, spreads floored at $0.50) and an overnight swap of the Fed Funds rate plus 2.5 % a
+year for a long, 2.5 % minus it for a short and never a credit (`data/rates.py`). Research days only: 2003 to 5 Feb 2025. A grid of 12
+published rules fixed before the first run: Donchian 20/10 and 55/20 (2 ATR stop), close above the 200-day average, 50/200 cross,
+12- and 3-month time-series momentum, each long only and long and short. Measured with $10,000 of gold whenever a rule is in, against
+always holding $10,000 (from Dec 2003): **always long made 4.9 % a year (Sharpe 0.37, worst fall 51 %); no rule beat it.** Long-only
+rules made 1.0 to 3.7 % a year (Sharpe 0.15 to 0.32) with smaller worst falls for the Donchian ones (27 to 29 %); every long-and-short
+version did worse, four of six losing money: shorting gold in its 2003-2025 rise did not pay. Sized at $100 risk a trade, long-only
+rules show +0.29R to +2.0R a trade, but that is gold's own rise, not timing. The swap matters as much as the rule: it took about 5
+points a year off holding gold this way, about $9,100 on 28 ounces held since 2003. No Lab test spent: nothing beat the benchmark.
 
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
