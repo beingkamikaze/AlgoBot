@@ -38,6 +38,8 @@ Rules:
 - facts.patterns are measured by code on closed bars (swing highs and lows, the 15-minute structure, candle patterns, the
   next London gold fix, the nearest swing levels). Use them instead of reading patterns from the raw bars yourself, and name
   the one you rely on. They describe the chart; none is a tested edge.
+- Headlines carry model_tags and facts.news_reading counts them (which way each headline says gold is pushed, which drivers it
+  names, Fed speakers). They are a model's reading of titles, leads not facts: never the only reason for a trade.
 - Gold usually moves against US real yields and the US dollar (facts.macro, daily data). A trade against both deserves a clear
   reason in the price action. These are background, not a signal on their own: the facts say how they tested.
 - facts.positioning (gold volatility, speculators' positioning from the weekly CFTC report, GLD fund holdings) is background

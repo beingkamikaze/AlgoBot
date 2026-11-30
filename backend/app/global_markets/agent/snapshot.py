@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from app.global_markets import macro, patterns, signals
+from app.global_markets import macro, news_tags, patterns, signals
 from app.global_markets.data import fred, positioning
 from app.global_markets.clock import IST, NEW_YORK, TradingWindow, day_window, market_status, session_name
 from app.indicators import core
@@ -90,8 +90,13 @@ def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, he
         "recent_5m_bars": [{"closed_ny": _ny(b.t + 300), "open": _r(b.o), "high": _r(b.h), "low": _r(b.l), "close": _r(b.c)}
                            for b in m5[-RECENT_5M:]],
         "us_releases": [e.to_dict(now) for e in events],
-        "headlines": [{"ist": h.get("ist"), "title": h.get("title")} for h in (headlines or [])[:5]],
+        "headlines": [{"ist": h.get("ist"), "title": h.get("title"),
+                       **({"model_tags": {k: h["tags"][k] for k in ("gold", "drivers", "fed_speaker")}} if h.get("tags") else {})}
+                      for h in (headlines or [])[:8]],
     }
+    tagged_news = news_tags.summary(headlines or [], now)
+    if tagged_news:
+        facts["news_reading"] = tagged_news
     if m5:
         pat = patterns.measure(m5, bars_by_tf.get("15m", []), now, atr5)
         if pat:
@@ -141,7 +146,11 @@ def triggers(prev: dict | None, cur: dict, last_look: dt.datetime | None, now: d
     if cur["now"]["session"] != prev["now"]["session"]:
         out.append(f"the {cur['now']['session'].replace('_', ' ')} session began")
     seen = {h["title"] for h in prev.get("headlines") or []}
-    fresh = [h["title"] for h in cur.get("headlines") or [] if h["title"] not in seen]
+
+    def matters(h: dict) -> bool:                # a tagged headline counts only if it says which way, or a Fed official speaks
+        t = h.get("model_tags")
+        return t is None or t["gold"] != "unclear" or t["fed_speaker"]
+    fresh = [h["title"] for h in cur.get("headlines") or [] if h["title"] not in seen and matters(h)]
     if fresh:
         out.append(f"new headline: {fresh[0]}")
     released = {e["name"] for e in cur.get("us_releases") or [] if -15 <= e.get("minutes_away", 99) <= 0}

@@ -169,6 +169,10 @@ volume exists in our feeds, and this gives no reason to pay for one.
 15-minute structure, inside/engulfing/pin/doji candles on closed bars, the next London gold fix and the distance to the nearest swing
 levels, and the agent gets them as facts in place of reading raw bars. They describe the chart; none is tested as an edge.
 
+**News tagged by meaning (30 Nov 2026, `global_markets/news_tags.py`).** GPT-5 tags each new headline once from its title: gold up,
+down or unclear, the drivers named, and Fed speakers. The agent gets the tags and a 6-hour count; only meaningful headlines trigger a
+look. There is no archive of timed headlines for the research days, so this cannot be backtested: context only, never a rule.
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

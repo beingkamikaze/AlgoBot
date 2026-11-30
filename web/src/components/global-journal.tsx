@@ -165,11 +165,18 @@ export function MarketNotes() {
                   <li key={h.title}>
                     {h.link ? <a href={h.link} target="_blank" rel="noreferrer" className="text-fg hover:underline">{h.title}</a> : <span className="text-fg">{h.title}</span>}
                     <span className="text-xs text-subtle"> · {h.source}{h.ist ? ` · ${h.ist}` : ""}</span>
+                    {h.tags && (
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1" title={h.tags.why}>
+                        {h.tags.gold !== "unclear" && <Badge>{h.tags.gold === "up" ? "gold ↑" : "gold ↓"}</Badge>}
+                        {h.tags.fed_speaker && <Badge tone="warn">Fed speaker</Badge>}
+                        {h.tags.drivers.filter((d) => d !== "other").map((d) => <span key={d} className="text-2xs text-subtle uppercase">{d}</span>)}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
-            <p className="mt-1 text-xs text-subtle">Google News. Headlines are leads, not facts; nothing trades on them.</p>
+            <p className="mt-1 text-xs text-subtle">Google News. Tags are the gold agent&apos;s model reading the title alone (hover for why). Headlines are leads, not facts; nothing trades on them.</p>
           </div>
         </div>
       )}

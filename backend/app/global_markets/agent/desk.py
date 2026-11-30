@@ -20,7 +20,7 @@ import time
 from app.ai.client import AIError, chat_json, chat_model
 from app.config import get_settings
 from app.db import db, eq
-from app.global_markets import news, paper
+from app.global_markets import news, news_tags, paper
 from app.global_markets.agent import brain, snapshot
 from app.global_markets.clock import NEW_YORK, TradingWindow, day_window, market_status, session_bounds, trading_day
 from app.global_markets.costs import DEFAULT_SPREAD, CostModel
@@ -127,8 +127,9 @@ def _macro() -> dict | None:
 
 
 def _headlines(symbol: str) -> list[dict]:
+    """The latest gold headlines, each tagged by what it means for gold (new ones only: tags are saved)."""
     try:
-        return news.headlines(symbol)["headlines"]
+        return news_tags.tag(news.headlines(symbol)["headlines"])
     except Exception:  # noqa: BLE001 - a look without headlines is still a look
         return []
 

@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from app.auth import User, current_user
 from app.config import get_settings
 from app.db import DBError, db, eq
-from app.global_markets import indicators, journal, macro, news, paper, research, scanner
+from app.global_markets import indicators, journal, macro, news, news_tags, paper, research, scanner
 from app.global_markets.agent import desk
 from app.global_markets.clock import IST, day_window, market_status
 from app.global_markets.costs import spread_by_hour
@@ -209,8 +209,9 @@ async def paper_limits(values: dict, user: User = Depends(current_user)) -> dict
 
 @router.get("/news")
 async def gold_news(symbol: str = "XAUUSD", days: int = 1) -> dict:
-    """Gold headlines (Google News, cached 10 minutes). Leads, not facts."""
-    return await run_in_threadpool(news.headlines, _instrument(symbol).symbol, max(1, min(days, 7)))
+    """Gold headlines (Google News, cached 10 minutes), with the agent's saved tags (no new model call). Leads, not facts."""
+    out = await run_in_threadpool(news.headlines, _instrument(symbol).symbol, max(1, min(days, 7)))
+    return {**out, "headlines": news_tags.cached(out.get("headlines") or [])}
 
 
 @router.get("/macro")

@@ -189,7 +189,8 @@ export type TelegramStatus = {
 export type TelegramCode = { code: string; expires_at: string; bot_username: string | null; link: string | null };
 
 export type GlobalEvent = { name: string; at: string; ist: string; new_york: string; note: string; minutes_away?: number; level?: "high" | "medium" | "low" };
-export type GlobalHeadline = { title: string; source: string; time: string | null; ist?: string | null; link?: string };
+export type GlobalHeadline = { title: string; source: string; time: string | null; ist?: string | null; link?: string;
+  tags?: { gold: "up" | "down" | "unclear"; drivers: string[]; fed_speaker: boolean; why: string } | null };
 
 /** The "why this trade" card: built by code from facts only. */
 export type GlobalCard = {
