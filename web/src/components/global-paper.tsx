@@ -29,6 +29,27 @@ export function closeToast(o: GlobalOrder | null, symbol: string): [string, stri
   return [`Closing ${symbol}`, "No fresh price right now: it fills at the next 1-minute bar's open, usually within 2 minutes."];
 }
 
+export const STALE_QUOTE_SECONDS = 120;
+
+/** Open P&L with how old its price is, counting up every second between refreshes. Past 2 minutes the P&L is dimmed and the
+ * age turns amber: the number on screen may be far from the market. The Close button does not use this price. */
+export function PnlWithAge(props: { v: number | null | undefined; ageSeconds: number | null | undefined; className?: string }) {
+  return <PnlAgeTicker key={String(props.ageSeconds)} {...props} />;     // a new price from the server restarts the count
+}
+
+function PnlAgeTicker({ v, ageSeconds, className = "" }: { v: number | null | undefined; ageSeconds: number | null | undefined; className?: string }) {
+  const [extra, setExtra] = useState(0);
+  useEffect(() => { const id = setInterval(() => setExtra((n) => n + 1), 1000); return () => clearInterval(id); }, []);
+  const a = ageSeconds == null ? null : Math.round(ageSeconds) + extra;
+  const stale = a != null && a > STALE_QUOTE_SECONDS;
+  return (
+    <span className={className} title={stale ? "The price behind this P&L is old: the market may have moved. Closing uses a fresh price." : undefined}>
+      <span className={stale ? "opacity-50" : ""}><UsdPnl v={v} /></span>
+      {a != null && <span className={cx("block text-2xs", stale ? "text-warn" : "text-subtle")}>price {a < 90 ? `${a} s` : `${Math.floor(a / 60)} min ${a % 60} s`} old{stale ? " · stale" : ""}</span>}
+    </span>
+  );
+}
+
 function UsdPnl({ v, plain = false }: { v: number | null | undefined; plain?: boolean }) {
   if (v == null) return <span className="num text-subtle">–</span>;
   const tone = v > 0 ? "text-up" : v < 0 ? "text-down" : "text-muted";
@@ -268,7 +289,7 @@ export function GlobalPaper() {
                         <td><Side side={t.side} /></td><td className="r">{t.lots}</td><td className="r">{px(t.entry)}</td>
                         <td className="r">{px(t.last)}<span className="block text-2xs text-subtle">{age(t.price_age_seconds)}</span></td>
                         <td className="r text-down/90">{px(t.stop)}</td><td className="r text-up/90">{t.target != null ? px(t.target) : "–"}</td>
-                        <td className="r"><UsdPnl v={t.unrealized} /></td><td className="text-muted">{time(t.entry_ts)}</td>
+                        <td className="r"><PnlWithAge v={t.unrealized} ageSeconds={t.price_age_seconds} /></td><td className="text-muted">{time(t.entry_ts)}</td>
                         <td className="text-right">
                           <button disabled={t.closing || closing === t.id} onClick={async () => {
                             if (!(await confirm({ title: `Close ${t.symbol}?`, body: t.mode === "demo" ? "Closes at your MT5 demo account at the market, now." : CLOSE_BODY, confirm: "Close position", tone: "primary" }))) return;

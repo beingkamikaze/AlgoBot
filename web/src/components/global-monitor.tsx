@@ -4,7 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { CLOSE_BODY, closeToast } from "@/components/global-paper";
+import { CLOSE_BODY, closeToast, PnlWithAge } from "@/components/global-paper";
 import { PriceChart, type ChartLevel, type ChartMarker } from "@/components/price-chart";
 import { useFeedback } from "@/components/ui/feedback";
 import { IconAlert, IconBell, IconPower, IconRadio } from "@/components/ui/icons";
@@ -20,7 +20,6 @@ const HEALTH_TONE: Record<MonitorHealth, "up" | "warn" | "down" | "live" | "neut
 };
 const INDICATORS = "ema:20,asia,pdl";
 const when = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const usd = (v: number | null | undefined) => v == null ? "–" : `${v < 0 ? "−" : "+"}$${Math.abs(v).toFixed(2)}`;
 
 /** Stop ←→ target track with the entry and the price now. */
 function RTrack({ m }: { m: GlobalMonitorTrade }) {
@@ -195,8 +194,7 @@ export function GlobalMonitor() {
                   {m.progress && (
                     <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-line bg-line text-xs">
                       {([["Now", <RValue key="n" v={m.progress.r} />], ["Best", <RValue key="b" v={m.progress.mfe_r} />], ["Worst", <RValue key="w" v={m.progress.mae_r} />],
-                        ["Unrealized", <span key="u"><span className={(m.unrealized ?? 0) >= 0 ? "text-up" : "text-down"}>{usd(m.unrealized)}</span>
-                          {m.progress.price_age_seconds != null && <span className="block text-2xs text-subtle">price {m.progress.price_age_seconds < 90 ? `${m.progress.price_age_seconds} s` : `${Math.round(m.progress.price_age_seconds / 60)} min`} old</span>}</span>],
+                        ["Unrealized", <PnlWithAge key="u" v={m.unrealized} ageSeconds={m.progress.price_age_seconds} />],
                         ["In trade", `${m.time?.minutes_in ?? 0} min`], ["To flat-by", m.time?.minutes_to_flat != null ? `${m.time.minutes_to_flat} min` : "–"]] as [string, React.ReactNode][]).map(([k, v]) => (
                         <div key={k} className="bg-surface px-2.5 py-1.5"><dt className="eyebrow">{k}</dt><dd className="num mt-0.5 text-[13px]">{v}</dd></div>
                       ))}
