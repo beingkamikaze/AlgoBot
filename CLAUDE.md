@@ -4,7 +4,7 @@ NSE intraday trading app: stocks, Nifty / Bank Nifty futures and options, and F&
 Zerodha Kite is built but off. Read `USER_GUIDE.md` (what each screen does), `README.md` (setup, status by phase) and
 `IMPLEMENTATION_GUIDE.md` (original design) as needed.
 
-XAUUSD is the current focus, as a separate setup in `backend/app/global_markets/` with its own strategies (`XAUUSD_PLAN.md`). Live gold: GoldAPI's free WebSocket (`data/goldstream.py`, `GOLDAPI_WS_KEY`) builds 1-minute bars; Twelve Data is history and backup.
+XAUUSD is the current focus, as a separate setup in `backend/app/global_markets/` with its own strategies (`XAUUSD_PLAN.md`). Live gold: GoldAPI's free WebSocket (`data/goldstream.py`, `GOLDAPI_WS_KEY`) builds 1-minute bars; Twelve Data is history and backup. A GoldAPI token lasts 15 minutes and the server closes the stream when it expires, so on the free plan (150 requests a month) the stream runs only while a gold position or working order is open, at most 12 tokens a day.
 It must not import NSE modules such as `app.core.calendar` (a test checks this). MCX gold is parked; legal questions are with the
 user's lawyer. Gold's held-back days start 6 Feb 2025 (`global_markets/research_window.py`): never move that date, and do not run
 strategies on later prices (including `GC=F`) outside the one Lab test. One exception, the user's choice on 10 Nov 2026: the
@@ -63,6 +63,8 @@ record, and they are never used to choose settings. Since 30 Nov 2026 (the user'
   The series now feed the gold agent as background facts (`data/fred.py`).
 - 2026-11-30: volatility, positioning and fund-flow filters on the three gold intraday strategies (`positioning_filter.py`:
   GVZ rising, GVZ high, speculators not crowded, GLD flows; fixed in advance): all 12 still lose. The data feeds the agent.
+- 2026-11-30: volume on the three gold intraday strategies (`volume_filter.py`, relative tick volume of the signal bar, fixed in
+  advance): high-volume signals did not do better (the Asian breakout did worse). No volume feed is worth paying for.
 - 2026-11-13: intraday Nifty short straddle (09:20 ATM, per-leg stop +25/30 %, optional move-to-cost, out 15:15) on
   ESTIMATED option prices (Black-76 + intraday VIX; `backend/app/fno_research/straddle.py`), in-sample 2021 to
   2025-02-04 only, no Lab test allowed. The verdict hangs on an unknown, how fast premium melts during the session:

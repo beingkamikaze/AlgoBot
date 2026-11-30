@@ -7,8 +7,10 @@ How GoldAPI's stream works (https://www.goldapi.io/llms.txt and /openapi.json, r
   - connect to wss://ws.goldapi.io/v1, send {"type": "auth", "token": ...}, then subscribe to "metals:XAUUSD";
   - updates are {"type": "price.update", "channel": "metals:XAUUSD", "publishedAt": ..., "data": {price, bid, ask, timestamp}}.
 
-To stay inside 150 a month: a token is reused for every reconnect until it expires; at most 140 tokens a month are taken,
-spread over the days left (`TokenBudget`, saved to disk so a restart does not reset it). When the budget, the key or the
+A token lasts 15 minutes and GoldAPI closes the connection when it expires (measured 30 Nov 2026), so a whole day would
+need about 96 tokens. To stay inside 150 a month the stream runs only while it matters: while you have an open gold position
+or a working order (`wanted`), at most 12 tokens (3 hours) a day and 140 a month, each token reused for every reconnect and
+across restarts until it expires (`TokenBudget`, saved to disk). When the budget, the key or the
 connection fails, the app simply falls back to Twelve Data and says so on the status panel.
 
 Bars are mid prices (bid + ask) / 2, like the other live bars; a bar is complete once its minute has passed.
@@ -16,7 +18,6 @@ Bars are mid prices (bid + ask) / 2, like the other live bars; a bar is complete
 
 from __future__ import annotations
 
-import calendar
 import datetime as dt
 import json
 import logging
@@ -35,6 +36,7 @@ TOKEN_URL = "https://www.goldapi.io/api/ws/token"
 WS_URL = "wss://ws.goldapi.io/v1"
 CHANNEL = "metals:XAUUSD"
 MONTHLY_TOKENS = 140                    # of the free plan's 150 shared requests: 10 left for anything else
+DAILY_TOKENS = 12                       # a token lasts 15 minutes and GoldAPI closes the stream when it expires: 3 hours a day
 FRESH_SECONDS = 15                      # a stream price this recent counts as live
 KEEP_MINUTES = 6 * 60                   # minute bars kept in memory
 STATE_FILE = Path(__file__).resolve().parents[3] / "data" / "global" / "goldapi_tokens.json"
@@ -76,10 +78,9 @@ class TokenBudget:
             self.today, self.today_count = d, 0
 
     def daily_share(self, now: dt.datetime) -> int:
+        """At most DAILY_TOKENS a day (3 hours of streaming), and never more than the month has left."""
         self._roll(now)
-        days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
-        left = self.monthly - self.count + self.today_count          # what today started with
-        return max(1, left // days_left) if left > 0 else 0
+        return max(0, min(DAILY_TOKENS, self.monthly - self.count + self.today_count))
 
     def may_take(self, now: dt.datetime) -> bool:
         self._roll(now)
@@ -135,8 +136,9 @@ class BarBuilder:
 class GoldStream:
     """The background connection. `connect` and `post` are replaceable for tests."""
 
-    def __init__(self, key: str, budget: TokenBudget | None = None, connect=None, post=None):
+    def __init__(self, key: str, budget: TokenBudget | None = None, connect=None, post=None, wanted=None):
         self.key = key
+        self.wanted = wanted or (lambda: True)       # app.main: only while a gold position or working order is open
         self.budget = budget or TokenBudget()
         self.builder = BarBuilder()
         self._connect = connect or self._ws_connect
@@ -202,6 +204,11 @@ class GoldStream:
         if not m.is_open:
             self.state.update(status=f"waiting: {m.reason or 'the market is closed'}", connected=False)
             return "closed"
+        reusable = bool(self.token and time.time() < self.token_expires - 30) or bool(self.budget.saved_token())
+        if not reusable and not self.wanted():
+            self.state.update(status="idle: no open gold position or working order, so no token is spent; "
+                                     "prices come from Twelve Data", connected=False)
+            return "not wanted"
         token = self._get_token(now)
         if token is None:
             return "no token"
@@ -245,7 +252,7 @@ class GoldStream:
         while not self._stop.is_set():
             try:
                 why = self.run_once()
-                wait = {"closed": 300.0, "no token": 900.0}.get(why, 5.0)
+                wait = {"closed": 300.0, "no token": 900.0, "not wanted": 20.0}.get(why, 5.0)
                 backoff = 5.0
             except Exception as e:  # noqa: BLE001 - keep trying, slower each time, and say why
                 self.state.update(status="reconnecting", error=str(e)[:200], connected=False)
@@ -276,6 +283,18 @@ class GoldStream:
         q = self.quote()
         return {**{k: v for k, v in self.state.items()}, "last_price_age_seconds": round(time.time() - q["seen"], 1) if q else None,
                 "tokens": self.budget.status(dt.datetime.now(dt.timezone.utc))}
+
+
+def trading_now() -> bool:
+    """True while any gold paper or MT5 demo position is open or an entry or exit order is working: the times seconds-old
+    prices change the result. A database error counts as yes (better a spent token than a missed stop)."""
+    try:
+        from app.db import db, eq
+        d = db()
+        return bool(d.select("global_trades", {"exit_ts": "is.null"}, columns="id", limit=1)
+                    or d.select("global_orders", {"state": eq("working")}, columns="id", limit=1))
+    except Exception:  # noqa: BLE001
+        return True
 
 
 stream: GoldStream | None = None                # set by app.main when GOLDAPI_WS_KEY is configured

@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
     gold_stream = None
     if get_settings().goldapi_ws_key:
         from app.global_markets.data import goldstream
-        gold_stream = goldstream.stream = goldstream.GoldStream(get_settings().goldapi_ws_key)
+        gold_stream = goldstream.stream = goldstream.GoldStream(get_settings().goldapi_ws_key, wanted=goldstream.trading_now)
         gold_stream.start()                        # live gold every ~2 s into our own 1-minute bars (Twelve Data stays the backup)
     if get_settings().supabase_service_role_key:
         from app.global_markets.paper import Loop as GlobalLoop

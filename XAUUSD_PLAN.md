@@ -160,6 +160,11 @@ shrank). **All 12 filtered versions still lose after costs.** Closest: the Asian
 -0.16R a trade) and the failed break with fund flows (-0.07R to -0.02R); rising volatility made all three worse. The same series now
 go to the gold agent as background facts (`facts.positioning`).
 
+**Volume (30 Nov 2026, research only, `global_markets/volume_filter.py`).** Relative tick volume of each trade's 5-minute signal bar
+against the same slot on the previous 20 trading days, fixed before the first run. High volume (1.5x or more) did not help: the Asian
+breakout was worse (-0.37R a trade against -0.30R for all), the other two about the same; quiet bars about the same too. No live spot
+volume exists in our feeds, and this gives no reason to pay for one.
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

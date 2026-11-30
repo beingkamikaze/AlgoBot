@@ -95,17 +95,37 @@ def test_the_token_is_reused_until_it_expires(tmp_path):
     assert len(posts) == 2
 
 
-def test_the_monthly_budget_is_spread_over_the_days_and_survives_a_restart(tmp_path):
+def test_at_most_12_tokens_a_day_within_the_month_and_the_count_survives_a_restart(tmp_path):
     p = tmp_path / "t.json"
-    b = gs.TokenBudget(p, monthly=30)
-    day = dt.datetime(2026, 11, 1, 1, 0, tzinfo=dt.timezone.utc)   # 30 days in November: 1 a day
-    assert b.may_take(day)
-    b.took(day)
-    assert not b.may_take(day)
-    again = gs.TokenBudget(p, monthly=30)                           # a restart reads the saved count
-    assert again.status(day)["used"] == 1 and not again.may_take(day)
+    b = gs.TokenBudget(p, monthly=140)
+    day = dt.datetime(2026, 12, 1, 1, 0, tzinfo=dt.timezone.utc)
+    for _ in range(12):
+        assert b.may_take(day)
+        b.took(day)
+    assert not b.may_take(day)                                      # 3 hours of streaming a day
+    again = gs.TokenBudget(p, monthly=140)                          # a restart reads the saved count
+    assert again.status(day)["used"] == 12 and not again.may_take(day)
     assert again.may_take(day + dt.timedelta(days=1))
-    assert gs.TokenBudget(p, monthly=30).status(dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc))["used"] == 0   # new month
+    small = gs.TokenBudget(tmp_path / "s.json", monthly=3)
+    for _ in range(3):
+        small.took(day)
+    assert not small.may_take(day + dt.timedelta(days=1))          # the month's allowance is the outer limit
+    assert gs.TokenBudget(p, monthly=140).status(dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc))["used"] == 0
+
+
+def test_no_token_is_spent_without_an_open_trade_but_a_live_token_is_still_used(tmp_path):
+    s, posts, sockets = stream(tmp_path, [[]])
+    s.wanted = lambda: False
+    assert s.run_once(OPEN) == "not wanted" and posts == [] and sockets == [] and "idle" in s.state["status"]
+    s.wanted = lambda: True
+    with pytest.raises(ConnectionError):
+        s.run_once(OPEN)                                            # a trade opens: one token
+    s.wanted = lambda: False
+    s2, posts2, sockets2 = stream(tmp_path, [[]])
+    s2.wanted = lambda: False
+    with pytest.raises(ConnectionError):
+        s2.run_once(OPEN)                                           # the token already paid for is still used up
+    assert len(posts) == 1 and posts2 == [] and sockets2
 
 
 def test_no_token_and_no_connection_while_the_market_is_closed_or_the_budget_is_spent(tmp_path):
