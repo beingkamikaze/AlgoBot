@@ -27,6 +27,8 @@ function SignalCard({ s, now, onTicket }: { s: GlobalSignal; now: number; onTick
         <span className="text-[14px] font-semibold">{e.card?.source ?? s.strategy_id}</span>
         <span className="text-xs text-muted">v{s.strategy_version} · {s.timeframe} · bar closed {when(s.signal_ts)} IST{age > 0 ? ` · seen ${age} min later` : ""}</span>
         <span className="ml-auto flex items-center gap-2">
+          {!!s.agree_with?.length && <span title={`Also ${s.side} within 30 minutes: ${s.agree_with.join(", ")}`}><Badge tone="info">{s.agree_with.length + 1} strategies agree</Badge></span>}
+          {!!s.conflicts_with?.length && <span title={`The opposite side within 30 minutes: ${s.conflicts_with.join(", ")}`}><Badge tone="warn">conflict</Badge></span>}
           {s.your_ticket && <StateBadge state={s.your_ticket} />}
           <Badge tone={live ? "info" : "neutral"}>{live ? `open until ${when(s.expires_at).split(", ").pop()}` : "expired"}</Badge>
         </span>

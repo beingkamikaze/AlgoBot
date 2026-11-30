@@ -278,8 +278,9 @@ async def write_review(kind: str, user: User = Depends(current_user)) -> dict:
 
 @router.get("/signals")
 async def live_signals(symbol: str = "XAUUSD", user: User = Depends(current_user)) -> dict:
-    """Recent live signals from the gold strategies (fixed settings), newest first, and the scanner's last pass."""
-    rows = await _paper(scanner.recent, _instrument(symbol).symbol)
+    """Recent live signals from the gold strategies (fixed settings), ranked like NSE's (open first, then confidence, agreement
+    between strategies within 30 minutes, newest), and the scanner's last pass."""
+    rows = scanner.with_agreement(await _paper(scanner.recent, _instrument(symbol).symbol))
     if rows:
         mine = await _paper(lambda: db().select("global_orders", {"user_id": eq(user.id)}, order="created_at.desc", limit=100))
         taken = {(o.get("params") or {}).get("signal_id"): o["state"] for o in mine}

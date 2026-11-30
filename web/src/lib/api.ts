@@ -149,6 +149,7 @@ export type GlobalSignal = {
   id: string; symbol: string; strategy_id: string; strategy_version: string; side: "buy" | "sell"; timeframe: string;
   signal_ts: string; price_source: "spot" | "futures"; ref_price: number; stop: number; target_r: number;
   state: "new" | "expired"; expires_at: string; created_at: string; your_ticket?: GlobalOrder["state"] | null;
+  agree_with?: string[]; conflicts_with?: string[];
   explanation: {
     rule: string; conditions: { name: string; met: boolean; detail: string }[]; invalidation: string; stop_reason: string;
     target_reason: string; confidence: string; verdict: string | null; age_when_seen_seconds: number; card: GlobalCard;

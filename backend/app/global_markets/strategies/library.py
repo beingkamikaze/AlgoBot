@@ -179,7 +179,12 @@ class FailedBreak(Strategy):
             features={"bars_outside": outside, "atr": round(atr, 2)})
 
 
-STRATEGIES: dict[str, type[Strategy]] = {s.id: s for s in (AsiaBreakout, NyOpenRange, FailedBreak)}
+def _all() -> tuple:
+    from app.global_markets.strategies.more import MORE        # the six added on 30 Nov 2026
+    return (AsiaBreakout, NyOpenRange, FailedBreak, *MORE)
+
+
+STRATEGIES: dict[str, type[Strategy]] = {s.id: s for s in _all()}
 
 
 def make(strategy_id: str, params: dict | None = None) -> Strategy:
@@ -190,4 +195,4 @@ def make(strategy_id: str, params: dict | None = None) -> Strategy:
 
 def describe() -> list[dict]:
     return [{"id": s.id, "version": s.version, "name": s.name, "description": s.description, "timeframe": s.timeframe,
-             "defaults": s.defaults, "param_help": s.param_help} for s in STRATEGIES.values()]
+             "defaults": s.defaults, "param_help": s.param_help, "auto_scan": s.auto_scan} for s in STRATEGIES.values()]

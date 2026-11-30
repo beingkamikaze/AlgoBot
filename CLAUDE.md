@@ -70,6 +70,9 @@ record, and they are never used to choose settings. Since 30 Nov 2026 (the user'
   GVZ rising, GVZ high, speculators not crowded, GLD flows; fixed in advance): all 12 still lose. The data feeds the agent.
 - 2026-11-30: volume on the three gold intraday strategies (`volume_filter.py`, relative tick volume of the signal bar, fixed in
   advance): high-volume signals did not do better (the Asian breakout did worse). No volume feed is worth paying for.
+- 2026-11-30: six more gold strategies, settings fixed before any ran (`global_markets/strategies/more.py`: EMA trend pullback
+  and liquidity sweep with the 4-hour trend from the user's ChatGPT plan, Supertrend flip, previous-day breakout, Asian range
+  fade, VWAP pullback on tick volume, research only): all lose after costs (-0.09R to -0.23R). All nine gold strategies lose.
 - 2026-11-13: intraday Nifty short straddle (09:20 ATM, per-leg stop +25/30 %, optional move-to-cost, out 15:15) on
   ESTIMATED option prices (Black-76 + intraday VIX; `backend/app/fno_research/straddle.py`), in-sample 2021 to
   2025-02-04 only, no Lab test allowed. The verdict hangs on an unknown, how fast premium melts during the session:

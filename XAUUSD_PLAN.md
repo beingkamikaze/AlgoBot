@@ -173,6 +173,15 @@ levels, and the agent gets them as facts in place of reading raw bars. They desc
 down or unclear, the drivers named, and Fed speakers. The agent gets the tags and a 6-hour count; only meaningful headlines trigger a
 look. There is no archive of timed headlines for the research days, so this cannot be backtested: context only, never a rule.
 
+**Six more strategies (30 Nov 2026, `global_markets/strategies/more.py`, settings fixed before any ran).** Giving gold a library like
+NSE's, and testing the two ideas in the user's ChatGPT plan. Research days, real bid and ask, costs (trades, result a trade):
+EMA trend pullback 1h/15m/5m (ChatGPT's main idea) 1,276, -0.16R; liquidity sweep with the 4-hour trend (ChatGPT's second idea)
+252, -0.09R; Supertrend flip 960, -0.09R; previous-day high/low breakout 364, -0.23R; Asian range fade 431, -0.22R; VWAP pullback on
+tick volume (research only, no live volume) 1,451, -0.19R. **All nine gold strategies lose after costs.** Six of the nine are about
+flat or slightly positive before costs; spread and slippage turn every one negative. The sweep's sell side alone made +0.14R a trade
+on a handful of trades: noticed after the fact, not a planned test, so not evidence. The scanner runs all but the VWAP pullback,
+each graded low, and ranks signals like NSE (open first, confidence, agreement between strategies within 30 minutes, conflicts).
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

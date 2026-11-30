@@ -18,6 +18,9 @@ from app.global_markets.indicators import asia_range
 from app.indicators import core
 
 
+HTF_SECONDS = {**TF_SECONDS, "4h": 4 * 3600}       # higher timeframes a strategy may read (4h only here, not on charts)
+
+
 def by_hour(t: np.ndarray, fn) -> np.ndarray:
     """`fn(moment)` for each time. Every session and day boundary falls on a whole UTC hour, so one call per hour is enough."""
     hours, inverse = np.unique(t // 3600, return_inverse=True)
@@ -83,7 +86,39 @@ class Frame:
             return core.previous_day_levels(self.h, self.l, self.c, self.day)
         if name == "asia":
             return asia_range(self.h, self.l, self.day, self.session)
+        if name == "htf":
+            return self._htf(str(p[0]), str(p[1]), int(p[2]) if len(p) > 2 else 0)
         raise KeyError(name)
+
+    def _htf(self, tf: str, what: str, n: int) -> np.ndarray:
+        """A higher timeframe's value on each bar, from the last higher-timeframe bar that had CLOSED by this bar's close (a
+        partly formed hour is never used). `what`: "close", "high", "low", "ema" (n), "atr" (n)."""
+        secs = HTF_SECONDS[tf]
+        labels = self.t - self.t % secs
+        starts = np.flatnonzero(np.r_[True, labels[1:] != labels[:-1]]) if len(labels) else np.array([], dtype=int)
+        if not len(starts):
+            return np.full(len(self.t), np.nan)
+        ends_i = np.r_[starts[1:], len(labels)] - 1
+        big = Ohlcv(t=labels[starts], o=self.o[starts], h=np.maximum.reduceat(self.h, starts), l=np.minimum.reduceat(self.l, starts),
+                    c=self.c[ends_i], v=np.add.reduceat(self.v, starts))
+        if what == "close":
+            vals = big.c
+        elif what == "high":
+            vals = big.h
+        elif what == "low":
+            vals = big.l
+        elif what == "ema":
+            vals = core.ema(big.c, n)
+        elif what == "atr":
+            vals = core.atr(big.h, big.l, big.c, n)
+        else:
+            raise KeyError(what)
+        ends = big.t + secs
+        idx = np.searchsorted(ends, self.t + self.bar_seconds, side="right") - 1
+        out = np.full(len(self.t), np.nan)
+        ok = idx >= 0
+        out[ok] = np.asarray(vals, dtype=float)[idx[ok]]
+        return out
 
 
 @dataclass
@@ -105,6 +140,7 @@ class Strategy:
     name: ClassVar[str]
     description: ClassVar[str]
     timeframe: ClassVar[str] = "5m"
+    auto_scan: ClassVar[bool] = True       # False: research only, never scanned live (e.g. it needs data the live feeds lack)
     defaults: ClassVar[dict[str, Any]] = {}
     param_help: ClassVar[dict[str, str]] = {}
 

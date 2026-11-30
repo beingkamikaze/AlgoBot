@@ -90,6 +90,8 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
     stored: list[dict] = []
     frames: dict[str, Frame] = {}
     for sid, cls in STRATEGIES.items():
+        if not cls.auto_scan:
+            continue                                            # research only (e.g. needs volume the live feeds lack)
         strategy = make(sid)                                    # the fixed settings: never tuned here
         tf = strategy.timeframe
         if tf not in frames:
@@ -156,6 +158,27 @@ def expire(now: dt.datetime | None = None) -> int:
     for r in old:
         d.update("global_signals", {"id": eq(r["id"])}, {"state": "expired"})
     return len(old)
+
+
+AGREE_MINUTES = 30
+CONFIDENCE_ORDER = {"high": 3, "medium": 2, "low": 1, "no track record": 0}
+
+
+def with_agreement(rows: list[dict], minutes: int = AGREE_MINUTES) -> list[dict]:
+    """Like NSE's ranking: each signal gets the other strategies that fired within `minutes` of it on the same side (agreement)
+    or the opposite side (conflict), and the list is ordered open first, then by confidence, agreement, and newest."""
+    def at(r):
+        return dt.datetime.fromisoformat(r["signal_ts"])
+    out = []
+    for r in rows:
+        near = [o for o in rows if o["id"] != r["id"] and o["strategy_id"] != r["strategy_id"]
+                and abs((at(o) - at(r)).total_seconds()) <= minutes * 60]
+        agree = sorted({o["strategy_id"] for o in near if o["side"] == r["side"]})
+        conflict = sorted({o["strategy_id"] for o in near if o["side"] != r["side"]})
+        out.append({**r, "agree_with": agree, "conflicts_with": conflict})
+    grade = lambda r: CONFIDENCE_ORDER.get(((r.get("explanation") or {}).get("confidence")) or "", 0)  # noqa: E731
+    return sorted(out, key=lambda r: (r.get("state") == "new", grade(r), len(r["agree_with"]) - len(r["conflicts_with"]),
+                                      r["signal_ts"]), reverse=True)
 
 
 def recent(symbol: str = "XAUUSD", limit: int = 30) -> list[dict]:

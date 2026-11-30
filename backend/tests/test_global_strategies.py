@@ -204,7 +204,8 @@ def test_no_strategy_reads_the_future(sid):
 
 @pytest.mark.parametrize("sid", list(STRATEGIES))
 def test_every_strategy_trades_through_the_backtester_and_explains_itself(sid):
-    f, ex = from_columns("XAUUSD", "5m", walk_columns(days=30))
+    days = 70 if sid == "sweep-trend" else 30                     # its 4-hour EMA 200 needs about 34 days to exist
+    f, ex = from_columns("XAUUSD", make(sid).timeframe, walk_columns(days=days))
     trades = run(make(sid), f, ex)
     assert trades, "the random prices should produce at least one trade"
     for t in trades:
@@ -217,7 +218,16 @@ def test_settings_are_what_was_fixed_on_day_one(sid):
     """A change here is a new strategy version and must go through the research rules, not slip in."""
     fixed = {"asia-breakout": {"atr_n": 14, "stop_atr": 2.0, "target_r": 2.0, "latest_london_hour": 12},
              "ny-open-range": {"atr_n": 14, "stop_atr": 2.0, "target_r": 2.0},
-             "failed-break": {"max_bars_outside": 6, "stop_buffer_atr": 0.5, "atr_n": 14, "target_r": 2.0}}[sid]
+             "failed-break": {"max_bars_outside": 6, "stop_buffer_atr": 0.5, "atr_n": 14, "target_r": 2.0},
+             # added 30 Nov 2026, fixed before any ran
+             "ema-pullback": {"h1_ema": 200, "m15_fast": 20, "m15_slow": 50, "m5_ema": 20, "pullback_bars": 3, "swing_bars": 6,
+                              "stop_buffer_atr": 0.2, "min_stop_atr": 0.8, "atr_n": 14, "target_r": 1.5},
+             "sweep-trend": {"h4_fast": 50, "h4_slow": 200, "h1_ema": 50, "h1_atr_n": 14, "near_h1_atr": 1.0, "lookback": 20,
+                             "stop_buffer_atr": 0.25, "atr_n": 14, "target_r": 2.0},
+             "supertrend": {"n": 10, "mult": 3.0, "trend_ema": 50, "target_r": 2.0},
+             "pdh-breakout": {"atr_n": 14, "stop_atr": 2.0, "target_r": 2.0},
+             "range-fade": {"max_bars_outside": 6, "stop_buffer_atr": 0.25, "atr_n": 14, "min_target_r": 0.75, "latest_london_hour": 12},
+             "vwap-pullback": {"fast": 20, "slow": 50, "stop_atr": 1.0, "atr_n": 14, "target_r": 1.5}}[sid]
     s = make(sid)
     assert {k: s.params[k] for k in fixed} == fixed and s.version == "1"
 
@@ -282,11 +292,12 @@ def test_every_run_is_kept_and_the_latest_is_shown(tmp_path, monkeypatch):
     for i in range(3):
         day = d + dt.timedelta(days=i)
         store.save_day("XAUUSD", day, day_columns(day), root=tmp_path)
-    clock = iter([1000, 1001, 1002, 2000, 2001, 2002])
+    n = len(STRATEGIES)
+    clock = iter([1000 + i for i in range(n)] + [2000 + i for i in range(n)])
     monkeypatch.setattr(research.time, "time", lambda: next(clock))
     research.run_all("XAUUSD", tmp_path)
     research.run_all("XAUUSD", tmp_path)
-    assert len(list(research.reports_dir(tmp_path).glob("*.json"))) == 6
+    assert len(list(research.reports_dir(tmp_path).glob("*.json"))) == 2 * n
     assert research.latest(tmp_path)["asia-breakout"]["ran_at"] == 2000
 
 
