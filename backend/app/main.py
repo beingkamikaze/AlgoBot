@@ -73,10 +73,12 @@ async def lifespan(app: FastAPI):
     telegram = None
     if get_settings().supabase_service_role_key and get_settings().telegram_bot_token:
         from app.global_markets import paper as global_paper
+        from app.global_markets import scanner as global_scanner
         from app.global_markets.agent import desk as agent_desk
         from app.telegram import service as tg
         agent_desk.listeners.append(tg.on_idea)    # live ideas, fills and exits go to your linked Telegram chat
         global_paper.listeners.append(tg.on_paper)
+        global_scanner.listeners.append(tg.on_signal)  # live strategy signals, with a "Make paper ticket" button
         from app.global_markets import monitor as global_monitor_mod
         global_monitor_mod.listeners.append(tg.on_monitor)    # monitor alerts: a check failing, health getting worse
         telegram = tg.TelegramLoop()

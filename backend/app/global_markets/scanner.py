@@ -39,6 +39,7 @@ CFG = BacktestConfig()
 DECIDE_SECONDS = CFG.max_entry_delay        # how long you have after a signal is seen
 LOOKBACK_BARS = 3                           # closed bars checked each pass, in case a pass was missed
 SYMBOLS = ("XAUUSD",)
+listeners: list = []                        # called with each new signal (Telegram); a failing listener never stops a scan
 
 
 def frame_from(symbol: str, tf: str, bars: list) -> Frame:
@@ -140,6 +141,11 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
                                    "age_when_seen_seconds": age, "card": card}}
             stored.append(d.insert("global_signals", row)[0])
             log.info("signal %s %s %s at %s", sid, cand.side, symbol, closed.isoformat())
+            for fn in listeners:
+                try:
+                    fn(stored[-1])
+                except Exception as e:  # noqa: BLE001 - a broken message must not lose the signal
+                    log.warning("signal listener failed: %s", e)
     return stored
 
 

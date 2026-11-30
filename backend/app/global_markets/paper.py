@@ -201,6 +201,33 @@ def idea_estimate(idea: dict, limits_row: dict | None) -> dict | None:
             "costs": m["costs"], "max_loss_limit": lim.max_loss_per_trade}
 
 
+def ticket_from_signal(user_id: str, signal_id: str) -> dict:
+    """Turn a live signal into a paper ticket: the strategy's stop and its target in R from the ticket's own entry. It still
+    needs the risk check and your confirmation. Used by the Signals page and Telegram."""
+    rows = db().select("global_signals", {"id": eq(signal_id)})
+    if not rows:
+        raise PaperError("no such signal")
+    s = rows[0]
+    if s["state"] != "new":
+        raise PaperError("this signal has expired: the moment it was tested for has passed")
+    e = s.get("explanation") or {}
+    return propose(user_id, symbol=s["symbol"], side=s["side"], stop=float(s["stop"]), target_r=float(s["target_r"]),
+                   why=e.get("rule") or "", signal=s)
+
+
+def signal_estimate(signal: dict, limits_row: dict | None) -> dict | None:
+    """The same for a live strategy signal. Its ticket puts the target `target_r` times the risk from the ticket's own
+    entry, so the estimate does too."""
+    if signal.get("stop") is None or signal.get("target_r") is None:
+        return None
+    inst, long = resolve(signal.get("symbol") or "XAUUSD"), signal["side"] == "buy"
+    entry = inst.round_price(float(signal["ref_price"]) + (QUOTES.half + ENTRY_BUFFER) * (1 if long else -1), up=long)
+    risk = abs(entry - float(signal["stop"]))
+    target = entry + float(signal["target_r"]) * risk * (1 if long else -1)
+    return idea_estimate({"kind": "trade", "symbol": signal.get("symbol"), "side": signal["side"],
+                          "ref_price": signal["ref_price"], "stop": signal["stop"], "target": round(target, 2)}, limits_row)
+
+
 def _waiting_twin(d, user_id: str, params: dict) -> dict | None:
     since = _iso(_now() - dt.timedelta(minutes=TICKET_MINUTES))
     for o in d.select("global_orders", {"user_id": eq(user_id), "state": eq("proposed"), "created_at": f"gte.{since}"}):

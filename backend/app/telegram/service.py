@@ -160,6 +160,28 @@ def idea_text(idea: dict, estimate: dict | None = None) -> str:
     return "\n".join(lines)
 
 
+def signal_text(sig: dict, estimate: dict | None = None) -> str:
+    """A live strategy signal: the fixed rule that fired, what it would risk and make, and its honest backtest."""
+    e = sig.get("explanation") or {}
+    card = e.get("card") or {}
+    name = (card.get("source") or sig.get("strategy_id") or "").removeprefix("Strategy: ")
+    lines = [f"<b>Signal: {esc(sig['side']).upper()} XAUUSD</b> · {esc(name)} ({esc(sig.get('timeframe'))})",
+             f"Signal close {float(sig['ref_price']):,.2f} · stop {float(sig['stop']):,.2f} · target {sig.get('target_r'):g}R",
+             *_money_line(estimate), "", f"<b>Why</b>: {esc(e.get('rule') or '')}"]
+    lines += [f"{'✓' if c.get('met') else '✗'} {esc(c.get('name'))}" + (f" · {esc(c['detail'])}" if c.get("detail") else "")
+              for c in e.get("conditions") or []]
+    if e.get("invalidation"):
+        lines.append(f"Cancelled if: {esc(e['invalidation'])}")
+    for w in card.get("risks") or []:
+        if "paper trading" not in w:
+            lines.append(f"⚠️ {esc(w)}")
+    conf = card.get("confidence") or {}
+    lines += ["", f"Graded <b>{esc(conf.get('grade') or e.get('confidence') or 'low')}</b>. {esc(conf.get('why') or '')}",
+              f"Open until <b>{_ist(sig.get('expires_at'))} IST</b> (5 minutes, as the backtest entered). A ticket is "
+              "priced again and still needs the risk check and your confirmation."]
+    return "\n".join(lines)
+
+
 def ticket_text(o: dict) -> str:
     p, v = o.get("params") or {}, o.get("risk_verdict") or {}
     nums = v.get("numbers") or {}
@@ -254,7 +276,12 @@ def _tap(q: dict, now: dt.datetime) -> None:
             bot.answer(q["id"], "Ticket made")
             bot.edit(chat_id, mid, esc(old) + "\n\n→ Ticket made (below).", [])
             bot.send(chat_id, ticket_text(o), _ticket_buttons(o))
-        elif action == "s":                                  # skip an idea
+        elif action == "g":                                  # make a ticket from a live strategy signal
+            o = paper.ticket_from_signal(uid, ref)
+            bot.answer(q["id"], "Ticket made")
+            bot.edit(chat_id, mid, esc(old) + "\n\n→ Ticket made (below).", [])
+            bot.send(chat_id, ticket_text(o), _ticket_buttons(o))
+        elif action == "s":                                  # skip an idea or a signal
             bot.answer(q["id"], "Skipped")
             bot.edit(chat_id, mid, esc(old) + "\n\n→ Skipped.", [])
         elif action == "c":                                  # first tap on confirm: ask again
@@ -309,6 +336,16 @@ def on_idea(idea: dict) -> None:
         lim = (db().select("global_limits", {"user_id": eq(row["user_id"])}) or [None])[0]
         _outbox.put((int(row["chat_id"]), idea_text(idea, paper.idea_estimate(idea, lim)),
                      [[("Make paper ticket", f"t:{idea['id']}"), ("Skip", f"s:{idea['id']}")]]))
+
+
+def on_signal(sig: dict) -> None:
+    """The scanner found a signal. It goes to every linked chat, sized with each person's own limits."""
+    if sig.get("state") != "new" or not configured():
+        return
+    for row in db().select(TABLE, {"chat_id": "not.is.null"}):
+        lim = (db().select("global_limits", {"user_id": eq(row["user_id"])}) or [None])[0]
+        _outbox.put((int(row["chat_id"]), signal_text(sig, paper.signal_estimate(sig, lim)),
+                     [[("Make paper ticket", f"g:{sig['id']}"), ("Skip", f"s:{sig['id']}")]]))
 
 
 def on_paper(kind: str, user_id: str, data: dict) -> None:

@@ -282,14 +282,7 @@ async def live_signals(symbol: str = "XAUUSD", user: User = Depends(current_user
 async def ticket_from_signal(signal_id: str, user: User = Depends(current_user)) -> dict:
     """Turn a live signal into a paper ticket: the strategy's stop and its target in R from the ticket's own entry. It still
     needs the risk check and your confirmation."""
-    s = await _paper(scanner.get, signal_id)
-    if not s:
-        raise HTTPException(404, "no such signal")
-    if s["state"] != "new":
-        raise HTTPException(409, "this signal has expired: the moment it was tested for has passed")
-    e = s.get("explanation") or {}
-    return await _paper(paper.propose, user.id, symbol=s["symbol"], side=s["side"], stop=float(s["stop"]),
-                        target_r=float(s["target_r"]), why=e.get("rule") or "", signal=s)
+    return await _paper(paper.ticket_from_signal, user.id, signal_id)
 
 
 # ---------------------------------------------------------------- the gold agent (paper)
