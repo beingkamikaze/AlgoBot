@@ -16,7 +16,12 @@ record, and they are never used to choose settings. Since 30 Nov 2026 (the user'
 
 ## Run and test
 
-- Run: `./dev.sh`. Web on 3100, backend on 8100. Ports 3000 and 8000 belong to another project (PersonaAI): never kill them.
+- The app runs all the time as macOS launchd services (`deploy/macos/install.sh status|stop|start|restart|logs`, `./run.sh`:
+  no auto-reload, kept awake with caffeinate, logs in ~/Library/Logs/TradingBot/). Web on 3100, backend on 8100. The preview
+  configs "backend" and "web" ATTACH to them; never start a second backend. For development with auto-reload run
+  `deploy/macos/install.sh stop`, then `./dev.sh` (or the "backend-dev"/"web-dev" previews), and `start` again after. A backend
+  code change needs `deploy/macos/install.sh restart` to take effect. Ports 3000 and 8000 belong to another project (PersonaAI):
+  never kill them.
 - Backend tests, from `backend/`: `.venv/bin/python -m pytest -q tests`. Web checks, from `web/`: `npx tsc --noEmit && npx eslint src`.
 - Stack: FastAPI (Python 3.12, `backend/.venv`), Next.js 16 + Tailwind 4 (`web/`), Supabase (auth, Postgres, pgvector), Azure OpenAI GPT-5.
 - Run only one backend against the Supabase project at a time: the paper and live loops run inside it.

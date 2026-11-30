@@ -274,6 +274,17 @@ npm --prefix web install
 ./dev.sh
 ```
 
+**Running it all the time (macOS).** `./dev.sh` is for development: it restarts the backend on every code change. To run
+TradingBot for real, install it as two background services that start at login, restart after a crash and keep the Mac awake:
+
+```bash
+deploy/macos/install.sh install    # then: status | logs | restart | stop | start | uninstall
+```
+
+Logs go to `~/Library/Logs/TradingBot/`. The web app is a production build, rebuilt by `run.sh` only when `web/` changed; a
+backend code change needs `deploy/macos/install.sh restart`. Stop the services before using `./dev.sh`: only one backend may
+run at a time. Keep the Mac plugged in: on battery with the lid closed it still sleeps.
+
 Then open http://localhost:3100, create an account and sign in. The page shows the
 NSE market clock, your email, PAPER mode and the ₹10,00,000 paper capital (made
 for you by a database trigger when the account is created).
