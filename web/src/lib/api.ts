@@ -562,6 +562,8 @@ export type TradeIdea = {
   rank: number; symbol: string; side: "buy" | "sell"; best: RankedSignal; signals: RankedSignal[]; strategies: string[];
   confidence: SignalCard["explanation"]["confidence"]; fresh: boolean; latest: string; conflict: boolean;
   fno: boolean; segment: "index" | "stock";
+  held?: string | null;
+  now?: { price: number; t: number; rr: number | null; moved: number | null; state: "ok" | "worse" | "late" | "done" | "failed"; note: string | null } | null;     // you already hold it in this direction: "paper trade open: …" (hidden by default)
 };
 export type AutoScanJob = {
   id: string; status: "running" | "done" | "failed"; started_at: string; progress: { done: number; total: number };
@@ -615,7 +617,9 @@ export type MonitorTrade = {
   indicators?: { ema20: number | null; supertrend: number | null; supertrend_dir: number | null };
   expected?: { trades: number; median_minutes_to_target: number | null; median_minutes_to_stop: number | null; target_share: number;
                exit_mix?: { target: number; stop: number; time: number } } | null;
-  option: null | { legs: { contract: string; side: string; entry: number; bid: number | null; ask: number | null; mid: number | null; delta: number | null; theta: number | null; iv: number | null }[];
+  option: null | { legs: { contract: string; side: string; entry: number; bid: number | null; ask: number | null; mid: number | null; delta: number | null; theta: number | null; iv: number | null; iv_entry?: number | null; iv_change?: number | null }[];
+                   /** why the P&L is what it is (₹, estimates from the greeks at entry); null for trades filled before IV was saved */
+                   pnl_parts?: null | { index_move: number; index_points: number; iv_change: number; spread: number; time_and_other: number; total: number };
                    pnl: number | null; stop_pnl: number | null; target_pnl: number | null; spot: number; as_of: string; lot_size: number | null; source?: string };
   alerts: MonitorAlert[]; as_of: string; data_source?: string | null;
 };

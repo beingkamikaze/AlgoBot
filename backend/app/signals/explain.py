@@ -100,8 +100,9 @@ def build(strategy: Strategy, f: Frame, cand: Candidate, regime: dict, cfg: Back
         risks.append(f"This trade goes against the market's opening gap (Nifty {gap:+.2f}%).")
     if inst.kind == "future":
         signal_day = dt.datetime.fromtimestamp(int(f.t[cand.signal_index]), IST).date()
-        risks.append(f"Priced from the {inst.data_symbol} index until Kite data is connected: the {inst.tradingsymbol} "
-                     "contract trades at a premium or discount to it, so real fills will differ.")
+        risks.append(f"The signal comes from the {inst.data_symbol} index. With a Kite login the ticket uses the real "
+                     f"{inst.tradingsymbol} price and moves the stop and target by the gap to the index (the basis); "
+                     "without one it is priced from the index, so real fills will differ.")
         risks.append(f"Leverage: one lot is about ₹{entry * inst.lot_size / 1e5:,.1f} lakh of exposure on roughly "
                      f"₹{inst.margin(entry, inst.lot_size) / 1e5:,.1f} lakh of margin (an estimate until Kite's margin data).")
         if inst.expiry == signal_day:

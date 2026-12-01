@@ -7,6 +7,7 @@ here talks to a broker; Phase 8 adds a live Kite adapter behind the same flow.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import logging
 import math
@@ -176,7 +177,8 @@ def kite_price(symbol: str) -> float | None:
         if b is None:
             _no_kite_until = _t.monotonic() + 60
             return None
-        key = _KITE_INDEX.get(symbol, f"NSE:{symbol}")
+        from app.market import kite as K
+        key = _KITE_INDEX.get(symbol, K.key_for(symbol))
         return b.ltp([key]).get(key)
     except Exception as e:  # noqa: BLE001 - Yahoo is the fallback
         log.debug("kite price for %s failed: %s", symbol, e)
@@ -189,7 +191,7 @@ def last_price(symbol: str) -> float | None:
     if k is not None:
         return k
     try:
-        q = yahoo.quotes([symbol])
+        q = feed.quotes([symbol])                    # Kite's ohlc call, else Yahoo
         return q[0].last if q else None
     except yahoo.MarketDataError:
         return None
@@ -212,10 +214,11 @@ def size_for(entry: float, stop: float, lim: Limits, st: AccountState, inst: Ins
     if risk <= 0:
         return 0
     lot = inst.lot_size
-    lots = int(math.floor(lim.max_loss_per_trade / (risk * lot)))
+    cap = lim.max_loss_for(inst.kind)                    # the F&O cap for futures, when you set one
+    lots = int(math.floor(cap / (risk * lot)))
     while lots > 0:
         q = lots * lot
-        if q * risk + inst.charges(q * entry, q * stop).total <= lim.max_loss_per_trade:
+        if q * risk + inst.charges(q * entry, q * stop).total <= cap:
             break
         lots -= 1
     per_lot_cash = entry * lot * inst.margin_pct / 100
@@ -261,7 +264,18 @@ def propose(user_id: str, email: str | None, *, symbol: str, side: str, stop: fl
         lim = Limits.from_row(lim_row)
         st, _ = account_state(user_id, acct)
         inst = resolve(symbol, _now().date())
-        last = last_price(inst.data_symbol)
+        data_symbol, basis = inst.data_symbol, None
+        last = last_price(data_symbol)
+        if inst.kind == "future":                        # with Kite: the contract's real price, the signal's
+            fb = feed.future_basis(inst.tradingsymbol, inst.data_symbol)   # index levels shifted by the basis
+            if fb:
+                fut, under = fb
+                b = fut - under
+                basis = {"basis": round(b, 2), "underlying": inst.data_symbol, "underlying_price": under,
+                         "index_stop": stop, "index_target": target, "index_limit": limit}
+                stop, target = stop + b, (target + b if target is not None else None)
+                limit = limit + b if limit is not None else None
+                data_symbol, last = inst.tradingsymbol, fut
         long = side == "buy"
         if limit is None:
             if last is None:
@@ -271,11 +285,14 @@ def propose(user_id: str, email: str | None, *, symbol: str, side: str, stop: fl
         stop = round_to_tick(stop, inst.tick(stop), up=not long)
         if target is not None:
             target = round_to_tick(target, inst.tick(target), up=not long)
+        minimum = False
         if qty is None:
             qty = size_for(limit, stop, lim, st, inst)
+            if qty == 0:                                 # even one lot (or share) breaks a limit of yours: show the
+                qty, minimum = inst.lot_size, True       # smallest order with the real check, so paper can override it
         req = OrderRequest(symbol=inst.tradingsymbol, side=side, qty=int(qty), limit=limit, stop=stop, target=target,
                            kind=inst.kind, lot_size=inst.lot_size, margin_pct=inst.margin_pct, index=inst.is_index,
-                           live_prices=kite_price(inst.data_symbol) is not None,
+                           live_prices=kite_price(data_symbol) is not None,
                            **(exact_costs(inst, side, int(qty), limit, stop) if qty > 0 else {}))
         verdict = check(req, lim, st, _now(), last) if qty > 0 else None
         if verdict is None:
@@ -284,6 +301,9 @@ def propose(user_id: str, email: str | None, *, symbol: str, side: str, stop: fl
                          "warnings": [], "numbers": {}}
         else:
             verdict_d = verdict.to_dict()
+            if minimum:
+                verdict_d["warnings"] = [f"sized to the smallest order ({'1 lot of ' + str(inst.lot_size) if inst.lot_size > 1 else '1 share'}): "
+                                         "your limits allow none"] + verdict_d["warnings"]
 
         d = db()
         signal_id = None
@@ -297,9 +317,10 @@ def propose(user_id: str, email: str | None, *, symbol: str, side: str, stop: fl
                             "signal_time": card.get("created_at")},
                 "explanation": exp, "status": "new"})
             signal_id = sig[0]["id"]
-        params = {"symbol": inst.tradingsymbol, "app_symbol": inst.symbol, "data_symbol": inst.data_symbol, "kind": inst.kind,
+        params = {"symbol": inst.tradingsymbol, "app_symbol": inst.symbol, "data_symbol": data_symbol, "kind": inst.kind,
                   "lot_size": inst.lot_size, "margin_pct": inst.margin_pct,
-                  "expiry": inst.expiry.isoformat() if inst.expiry else None, "price_is_proxy": inst.price_is_proxy,
+                  "expiry": inst.expiry.isoformat() if inst.expiry else None, "price_is_proxy": inst.price_is_proxy and basis is None,
+                  "proxy_symbol": inst.data_symbol if basis else None, "basis": basis,
                   "side": side, "qty": int(qty), "type": "LIMIT", "limit": limit, "stop": stop,
                   "target": target, "leg": "entry", "source": source, "last_price": last,
                   "strategy": (card or {}).get("strategy_id"), "strategy_version": (card or {}).get("strategy_version"),
@@ -387,7 +408,7 @@ def approve(user_id: str, email: str | None, order_id: str, override: bool = Fal
                 exact = {}
             v = check(OrderRequest(p["symbol"], p["side"], p["qty"], p["limit"], p["stop"], p["target"], kind=sp["kind"],
                                    lot_size=sp["lot_size"], margin_pct=sp["margin_pct"],
-                                   index=sp["data_symbol"] in ("NIFTY", "BANKNIFTY", "^NSEI", "^NSEBANK"),
+                                   index=(p.get("proxy_symbol") or sp["data_symbol"]) in ("NIFTY", "BANKNIFTY", "^NSEI", "^NSEBANK"),
                                    live_prices=kite_price(sp["data_symbol"]) is not None, **exact),
                       Limits.from_row(lim_row), st, _now(), last_price(sp["data_symbol"])).to_dict()
         now = _now()
@@ -477,6 +498,16 @@ def kill_switch(user_id: str) -> dict:
 
 
 # ---------------------------------------------------------------- the simulator loop
+
+def _priced_bars(d: dict, cache: dict, fallback_symbol: str | None = None) -> list:
+    """1-minute bars for an order's or trade's instrument. A futures contract priced from Kite falls back to its
+    underlying shifted by the basis seen at the ticket, if Kite stops answering (login expired, socket down)."""
+    bars = _bars_1m(spec(d, fallback_symbol)["data_symbol"], cache)
+    proxy, basis = d.get("proxy_symbol"), (d.get("basis") or {}).get("basis")
+    if bars or not proxy or basis is None:
+        return bars
+    return [dataclasses.replace(b, o=b.o + basis, h=b.h + basis, l=b.l + basis, c=b.c + basis) for b in _bars_1m(proxy, cache)]
+
 
 def _bars_1m(symbol: str, cache: dict) -> list:
     if symbol not in cache:
@@ -586,7 +617,7 @@ def tick(now: dt.datetime | None = None) -> dict:
                 elif not trades or trades[0]["exit_ts"]:
                     d.update("orders", {"id": eq(o["id"])}, {"state": "cancelled", "updated_at": _iso(now)})
                 continue
-            bars = _bars_1m(spec(p)["data_symbol"], cache)
+            bars = _priced_bars(p, cache)
             if p.get("leg") == "exit":
                 nxt = next((b for b in bars if b.t >= p["placed_t"]), None)
                 if nxt is None:
@@ -632,6 +663,7 @@ def tick(now: dt.datetime | None = None) -> dict:
                 "side": p["side"], "qty": p["qty"], "entry_ts": _iso(fill.t), "entry": fill.price,
                 "rules_followed": not p.get("override"),
                 "entry_context": {**spec(p), "expiry": p.get("expiry"), "price_is_proxy": p.get("price_is_proxy", False),
+                                  "proxy_symbol": p.get("proxy_symbol"), "basis": p.get("basis"),
                                   "override": p.get("override"),
                                   "order_id": o["id"], "stop": p["stop"], "initial_stop": p["stop"], "target": p["target"],
                                   "manage": mg, "risk_amount": round(risk_amount, 2), "strategy": p.get("strategy"),
@@ -654,7 +686,7 @@ def tick(now: dt.datetime | None = None) -> dict:
                     _after_close(t, upd)
                     stats["closed"] += 1
                 continue
-            bars = _bars_1m(spec(ctx, t["symbol"])["data_symbol"], cache)
+            bars = _priced_bars(ctx, cache, t["symbol"])
             lim = limits_of(t["user_id"])
             mg = dict(ctx["manage"]) if ctx.get("manage") else None
             ec = sim.exit_check(t["side"], float(t["entry"]), float(ctx["stop"]),
@@ -685,7 +717,8 @@ def overview(user_id: str, email: str | None) -> dict:
     orders = d.select("orders", {"user_id": eq(user_id), "mode": eq("paper")}, order="created_at.desc", limit=50)
     trades = sorted(raw["trades"], key=lambda t: t["entry_ts"] or "", reverse=True)
     full = {t["id"]: t for t in d.select("trades", {"user_id": eq(user_id), "mode": eq("paper")}, order="entry_ts.desc", limit=200)}
-    open_syms = sorted({spec(t["entry_context"], t["symbol"])["data_symbol"] for t in trades if not t["exit_ts"]})
+    open_syms = sorted({s for t in trades if not t["exit_ts"]
+                        for s in (spec(t["entry_context"], t["symbol"])["data_symbol"], (t["entry_context"] or {}).get("proxy_symbol")) if s})
     quotes = {}
     if open_syms:
         try:
@@ -713,6 +746,9 @@ def overview(user_id: str, email: str | None) -> dict:
                               "underlying_stop": ex.get("underlying_stop"), "underlying_target": ex.get("underlying_target")})
             continue
         last = quotes.get(spec(ctx, t["symbol"])["data_symbol"])
+        if last is None and ctx.get("proxy_symbol") and (ctx.get("basis") or {}).get("basis") is not None:
+            under = quotes.get(ctx["proxy_symbol"])
+            last = under + ctx["basis"]["basis"] if under else None
         long = t["side"] == "buy"
         oq = open_qty(t)
         unreal = ((last - float(t["entry"])) if long else (float(t["entry"]) - last)) * oq if last else None

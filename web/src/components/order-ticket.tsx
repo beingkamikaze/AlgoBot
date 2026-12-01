@@ -30,6 +30,7 @@ export function OrderTicket({ order, onDone }: { order: PaperOrder; onDone: (o: 
     levels: raw.exits?.underlying_stop != null ? `${raw.data_symbol} crosses ${raw.exits.underlying_stop}${raw.exits.underlying_target != null ? ` (stop) or ${raw.exits.underlying_target} (target)` : " (stop)"}` : null,
   } : null;
 
+  const basis = (p as unknown as { basis?: { basis: number; underlying: string; underlying_price: number; index_stop: number; index_target: number | null } | null }).basis ?? null;
   const [note, setNote] = useState("");
   async function act(what: "approve" | "cancel", override = false) {
     setBusy(true);
@@ -60,7 +61,13 @@ export function OrderTicket({ order, onDone }: { order: PaperOrder; onDone: (o: 
           <div key={k} className="px-3 py-2"><dt className="eyebrow">{k}</dt><dd className={`num mt-0.5 text-[14px] ${ink}`}>{val}</dd></div>
         ))}
       </dl>
-      {opt?.levels && <p className="border-b border-line px-3 py-1.5 text-xs text-muted">Also exits if {opt.levels}, or at 15:15. The index levels usually come first; the premium stop and target are backstops.</p>}
+      {basis && (
+        <p className="border-b border-line px-3 py-1.5 text-xs text-muted">
+          Real {p.symbol} price from Kite. It is <span className="num text-fg">{basis.basis >= 0 ? "+" : ""}{fmt(basis.basis)}</span> from {basis.underlying} ({fmt(basis.underlying_price)}),
+          so the signal&apos;s {basis.underlying} stop {fmt(basis.index_stop)}{basis.index_target != null ? ` and target ${fmt(basis.index_target)}` : ""} moved by that gap.
+        </p>
+      )}
+      {opt?.levels &&<p className="border-b border-line px-3 py-1.5 text-xs text-muted">Also exits if {opt.levels}, or at 15:15. The index levels usually come first; the premium stop and target are backstops.</p>}
       {opt?.unit != null && <p className="border-b border-line px-3 py-1.5 text-xs text-muted">Priced now at <span className="num text-fg">{fmt(opt.unit)}</span> a unit{raw.structure?.as_of ? ` (${raw.structure.source === "kite" ? "Kite" : "NSE"} ${raw.structure.as_of})` : ""}: this can differ from the card above, which was priced earlier.</p>}
       {v && (
         <div className={`space-y-1.5 px-3 py-2.5 text-[12.5px] ${pass ? "bg-up/[0.05]" : "bg-down/[0.06]"}`}>

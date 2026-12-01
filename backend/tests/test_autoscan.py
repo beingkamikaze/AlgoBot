@@ -52,3 +52,37 @@ def test_ideas_say_whether_futures_and_options_exist(monkeypatch):
     by = {i["symbol"]: i for i in out}
     assert by["TITAN"]["fno"] and not by["IRCTCX"]["fno"] and by["NIFTY-FUT"]["fno"]
     assert by["NIFTY-FUT"]["segment"] == "index" and by["TITAN"]["segment"] == "stock"
+
+
+def test_ideas_you_already_hold_are_marked(monkeypatch):
+    from app.signals import autoscan as A
+    from .fakes import FakeDB
+    fdb = FakeDB()
+    monkeypatch.setattr(A, "db", lambda: fdb)
+    fdb.insert("trades", {"user_id": "u", "mode": "paper", "symbol": "BANKNIFTY 29DEC LONG CALL", "side": "buy", "exit_ts": None,
+                          "entry_context": {"kind": "option", "underlying": "BANKNIFTY", "template": "long_call"}})
+    fdb.insert("trades", {"user_id": "u", "mode": "paper", "symbol": "RELIANCE26DECFUT", "side": "sell", "exit_ts": None,
+                          "entry_context": {"kind": "future", "data_symbol": "RELIANCE26DECFUT", "proxy_symbol": "RELIANCE"}})
+    fdb.insert("trades", {"user_id": "u", "mode": "paper", "symbol": "TCS", "side": "buy", "exit_ts": "2026-11-30T05:00:00+00:00",
+                          "entry_context": {"kind": "equity"}})                                        # closed: not held
+    fdb.insert("orders", {"user_id": "u", "mode": "paper", "state": "working",
+                          "params": {"leg": "entry", "kind": "future", "app_symbol": "NIFTY-FUT", "symbol": "NIFTY26DECFUT", "side": "buy"}})
+    ideas = [{"symbol": s, "side": d} for s, d in [("BANKNIFTY-FUT", "buy"), ("BANKNIFTY-FUT", "sell"), ("RELIANCE", "sell"),
+                                                   ("TCS", "buy"), ("NIFTY-FUT", "buy"), ("INFY", "buy")]]
+    out = {(i["symbol"], i["side"]): i["held"] for i in A.mark_held({"ideas": ideas}, "u")["ideas"]}
+    assert out[("BANKNIFTY-FUT", "buy")] and out[("RELIANCE", "sell")] and out[("NIFTY-FUT", "buy")]
+    assert out[("BANKNIFTY-FUT", "sell")] is None and out[("TCS", "buy")] is None and out[("INFY", "buy")] is None
+
+
+def _sig(side, entry, stop, target, now):
+    return {"side": side, "now": {"price": now, "t": 0}, "explanation": {"plan": {"entry": entry, "stop": stop, "target": target}}}
+
+
+def test_entering_now_keeps_the_levels_and_reprices_the_reward():
+    e = autoscan.entering_now(_sig("sell", 164.41, 165.93, 161.36, 163.77))        # TATASTEEL, 11:00 signal seen at 12:15
+    assert e["rr"] == 1.12 and e["moved"] == 0.21 and e["state"] == "ok"
+    assert autoscan.entering_now(_sig("buy", 189.58, 188.67, 190.95, 189.85))["state"] == "worse"      # GAIL: 0.93
+    assert autoscan.entering_now(_sig("buy", 100, 98, 104, 103))["state"] == "late"
+    assert autoscan.entering_now(_sig("buy", 100, 98, 104, 104.5))["state"] == "done"
+    assert autoscan.entering_now(_sig("sell", 100, 102, 96, 102.5))["state"] == "failed"
+    assert autoscan.entering_now({"side": "buy", "now": None, "explanation": {"plan": {}}}) is None

@@ -50,6 +50,13 @@ def toy_chain(spot=22600.0, expiry=dt.date(2026, 10, 27)) -> Chain:
 
 
 class TestStructures:
+    def test_a_ticket_buys_the_exact_strike_the_card_showed(self):
+        c = dataclasses.replace(toy_chain(), spot=22630.0)   # by the ticket the price is nearer 22650; the card showed 22600
+        assert S.build(c, "long_put", {}, NOW).legs[0].strike == 22650
+        assert S.build(c, "long_put", {"strike": 22600}, NOW).legs[0].strike == 22600
+        with pytest.raises(ValueError, match="not in the"):
+            S.build(c, "long_put", {"strike": 22625}, NOW)
+
     def test_bull_call_spread_limits(self):
         s = S.build(toy_chain(), "bull_call_spread", {"width": 4}, NOW)
         debit = -s.net_premium

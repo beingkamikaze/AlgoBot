@@ -229,8 +229,9 @@ def parse(doc: dict, underlying: str, expiry: dt.date, all_expiries: list[dt.dat
 def modeled(underlying: str, expiry: dt.date, now: dt.datetime | None = None, width: int = 20) -> Chain:
     """A chain priced with Black-76 from India VIX: used when NSE does not answer, and in backtests."""
     now = now or dt.datetime.now(IST)
-    spot = yahoo.candles(underlying, "1d", "1mo").bars[-1].c
-    vix = yahoo.candles("INDIAVIX", "1d", "1mo").bars[-1].c / 100
+    from app.market import feed                     # Kite when logged in today, else Yahoo
+    spot = feed.candles(underlying, "1d", "1mo").bars[-1].c
+    vix = feed.candles("INDIAVIX", "1d", "1mo").bars[-1].c / 100
     vol = vix * (1.2 if underlying == "BANKNIFTY" else 1.0)
     step = STRIKE_STEP[underlying]
     atm = round(spot / step) * step

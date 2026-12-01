@@ -146,6 +146,17 @@ class BarBuilder:
             have = {b.t for b in self.done.get((symbol, tf), [])}
         return any(t not in have for t in expected)
 
+    def fill(self, symbol: str, tf: str, bars: list[Bar]) -> None:
+        """Complete bars from Kite's historical API for times the socket missed (late start, dropped socket), so
+        `missing` stops asking for them again. Bars the ticks built, or the one forming now, are never replaced."""
+        with self.lock:
+            key = (symbol, tf)
+            have = {b.t for b in self.done.get(key, [])}
+            cur = self.forming.get(key)
+            new = [b for b in bars if b.complete and b.t not in have and (cur is None or b.t < cur[0])]
+            if new:
+                self.done[key] = sorted(self.done.get(key, []) + new, key=lambda b: b.t)
+
     def fresh(self, symbol: str) -> bool:
         with self.lock:
             seen = self.seen_at.get(symbol)

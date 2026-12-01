@@ -46,6 +46,12 @@ def available(symbol: str) -> bool:
 def _future(u: str, side: str, entry: float, stop: float, target: float | None, lim: Limits | None, today: dt.date) -> dict:
     inst = resolve(f"{u}-FUT", today)
     qty, long = inst.lot_size, side == "buy"
+    from app.market import feed
+    fb = feed.future_basis(inst.tradingsymbol, inst.data_symbol)
+    basis = fb[0] - fb[1] if fb else None
+    if basis is not None:                        # the contract's real price: the signal's levels move by the basis
+        entry, stop = fb[0], stop + basis
+        target = target + basis if target is not None else None
     stop_v, entry_v = stop * qty, entry * qty
     loss = abs(entry - stop) * qty + inst.charges(*((entry_v, stop_v) if long else (stop_v, entry_v))).total
     gain = None
@@ -58,9 +64,13 @@ def _future(u: str, side: str, entry: float, stop: float, target: float | None, 
         "lot_size": qty, "lots": 1, "side": side, "notional": round(entry * qty, 2), "margin": round(inst.margin(entry, qty), 2),
         "loss_at_stop": round(loss, 2), "gain_at_target": round(gain, 2) if gain is not None else None,
         "fits_limit": None if cap is None else loss <= cap, "limit": cap,
-        "price_note": f"priced from {'the index' if inst.is_index else 'the stock'} until Kite data is connected: the futures "
-                      "price differs by the basis",
-        "ticket": {"symbol": inst.symbol, "side": side, "stop": stop, "target": target},
+        "price_note": (f"{inst.tradingsymbol} at {fb[0]:,.2f} on Kite, {basis:+,.2f} from {'the index' if inst.is_index else 'the stock'}: "
+                       "the signal's stop and target are moved by that gap") if basis is not None else
+                      (f"priced from {'the index' if inst.is_index else 'the stock'} (no Kite login today): the futures "
+                       "price differs by the basis"),
+        "basis": round(basis, 2) if basis is not None else None,
+        "ticket": {"symbol": inst.symbol, "side": side, "stop": stop - (basis or 0),
+                   "target": target - (basis or 0) if target is not None else None},
     }
 
 
@@ -115,7 +125,7 @@ def _option(u: str, side: str, stop: float, target: float | None, lim: Limits | 
         "est_at_stop": None if failed or at_stop is None else round(at_stop, 2), "pnl_at_stop": None if failed else pnl(at_stop),
         "est_at_target": round(at_target, 2) if at_target is not None else None, "pnl_at_target": pnl(at_target),
         "fits_limit": None if cap is None else planned <= cap, "limit": cap, "warnings": warnings,
-        "ticket": {"underlying": u, "expiry": exp.isoformat(), "template": template, "params": {"lots": 1, "offset": 0},
+        "ticket": {"underlying": u, "expiry": exp.isoformat(), "template": template, "params": {"lots": 1, "offset": 0, "strike": leg.strike},
                    "exits": {"underlying_stop": stop, "underlying_target": target, "side_hint": side}},
     }
 

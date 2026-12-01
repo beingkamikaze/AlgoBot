@@ -131,6 +131,21 @@ def _charges(entry_legs: list[dict], exit_prices: dict[str, float], lot_size: in
     return options_charges(buy, sell, n, n).total
 
 
+def entry_greeks(s: S.Structure, lg: S.Leg, now: dt.datetime) -> dict:
+    """The leg's IV and greeks at the fill, so the monitor can later split the P&L into the index move, the IV
+    change, time and the spread. iv_entry is the chain's own IV (the same figure the monitor shows now);
+    delta / vega (per 1 IV point) / theta (per calendar day) are per unit, from our Black-76 at the mid."""
+    out = {"iv_entry": lg.iv}
+    try:
+        g = ch.chain(s.underlying, s.expiry).greeks(float(lg.strike), lg.kind, now)
+    except (ch.ChainError, ValueError) as e:
+        log.warning("no greeks at entry for %s: %s", lg.tradingsymbol, e)
+        g = None
+    if g:
+        out.update(delta_entry=round(g.delta, 4), vega_entry=round(g.vega, 4), theta_entry=round(g.theta, 4))
+    return out
+
+
 def fill_order(o: dict, now: dt.datetime) -> dict | None:
     """A confirmed option order: fill every leg at the chain's bid / ask now (market hours only)."""
     if not market_status(now).is_open:
@@ -139,7 +154,7 @@ def fill_order(o: dict, now: dt.datetime) -> dict | None:
     s = apply_exact(reprice(p, now))
     exits = plan_exits(s, p.get("exit_overrides"))
     legs = [{"kind": lg.kind, "strike": lg.strike, "side": lg.side, "lots": lg.lots, "price": lg.price,
-             "tradingsymbol": lg.tradingsymbol, "mid": lg.mid} for lg in s.legs]
+             "tradingsymbol": lg.tradingsymbol, "mid": lg.mid, **entry_greeks(s, lg, now)} for lg in s.legs]
     # what crossing the bid-ask spread cost at entry (fill vs mid); closing costs about the same again
     spread_cost = round(sum(abs(lg.price - (lg.mid or lg.price)) * lg.lots for lg in s.legs) * s.lot_size, 2)
     d = db()

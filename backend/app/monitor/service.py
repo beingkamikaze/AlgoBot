@@ -77,6 +77,32 @@ def expected_path(strategy: str | None, version: str | None, futures: bool) -> d
             "target_share": round(len(win) / len(trades), 3)}
 
 
+def pnl_parts(ctx: dict, c, pnl: float | None) -> dict | None:
+    """Why an option position shows its P&L, in rupees: the index move (entry delta x points moved), the IV change
+    (entry vega x IV points), the bid-ask spread (paid at entry, and the gap from mid to the price you would close
+    at now) and what is left, which is mostly time decay. Estimates from the greeks at entry; needs a trade
+    filled after the IV and greeks started being saved."""
+    legs = ctx.get("legs") or []
+    if pnl is None or not legs or any(lg.get("delta_entry") is None or lg.get("iv_entry") is None for lg in legs):
+        return None
+    units = int(ctx.get("lot_size") or 1)
+    move = float(c.spot) - float(ctx.get("spot_at_entry") or c.spot)
+    index = iv = exit_gap = 0.0
+    for lg in legs:
+        q = c.quote(float(lg["strike"]), lg["kind"])
+        if q is None or q.iv is None:
+            return None
+        n = (1 if lg["side"] == "buy" else -1) * int(lg["lots"]) * units
+        index += n * lg["delta_entry"] * move
+        iv += n * lg["vega_entry"] * (q.iv - lg["iv_entry"])
+        close_px = (q.bid if lg["side"] == "buy" else q.ask) or q.ltp
+        if q.mid and close_px:
+            exit_gap += abs(q.mid - close_px) * int(lg["lots"]) * units
+    spread = -(float(ctx.get("spread_cost_entry") or 0) + exit_gap)
+    return {"index_move": round(index, 2), "index_points": round(move, 2), "iv_change": round(iv, 2), "spread": round(spread, 2),
+            "time_and_other": round(pnl - index - iv - spread, 2), "total": round(pnl, 2)}
+
+
 def _option_now(ctx: dict) -> dict | None:
     try:
         c = ch.chain(ctx["underlying"], dt.date.fromisoformat(ctx["expiry"]), allow_modeled=False)
@@ -86,15 +112,18 @@ def _option_now(ctx: dict) -> dict | None:
     for lg in ctx.get("legs") or []:
         q = c.quote(float(lg["strike"]), lg["kind"])
         g = c.greeks(float(lg["strike"]), lg["kind"])
+        iv_now = q.iv if q else None
         legs.append({"contract": lg["tradingsymbol"], "side": lg["side"], "entry": lg["price"],
                      "bid": q.bid if q else None, "ask": q.ask if q else None, "mid": q.mid if q else None,
-                     "delta": round(g.delta, 3) if g else None, "theta": round(g.theta, 2) if g else None, "iv": q.iv if q else None})
+                     "delta": round(g.delta, 3) if g else None, "theta": round(g.theta, 2) if g else None, "iv": iv_now,
+                     "iv_entry": lg.get("iv_entry"),
+                     "iv_change": round(iv_now - lg["iv_entry"], 2) if iv_now is not None and lg.get("iv_entry") is not None else None})
     try:
         pnl = paper.paper_options.unrealized(ctx, c)
     except Exception:  # noqa: BLE001
         pnl = None
     ex = ctx.get("exits") or {}
-    return {"legs": legs, "pnl": pnl, "stop_pnl": ex.get("stop_pnl"), "target_pnl": ex.get("target_pnl"), "source": c.source,
+    return {"legs": legs, "pnl": pnl, "pnl_parts": pnl_parts(ctx, c, pnl), "stop_pnl": ex.get("stop_pnl"), "target_pnl": ex.get("target_pnl"), "source": c.source,
             "spot": c.spot, "as_of": c.as_of, "lot_size": ctx.get("lot_size")}
 
 

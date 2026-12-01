@@ -17,7 +17,7 @@ from app.ai.knowledge import R_NOTE, as_text
 from app.backtest import runner
 from app.core.calendar import IST, market_status
 from app.db import db, eq
-from app.market import news, yahoo
+from app.market import feed, news, yahoo
 from app.paper import service
 
 ASK = strict_object({
@@ -84,7 +84,7 @@ def brief(user_id: str, symbols: list[str]) -> dict:
     levels = {}
     for idx in ("NIFTY", "BANKNIFTY", "INDIAVIX"):
         try:
-            bars = yahoo.candles(idx, "1d", "1mo").bars
+            bars = feed.candles(idx, "1d", "1mo").bars
             last, prev = bars[-1], bars[-2]
             levels[idx] = {"name": {"NIFTY": "Nifty 50", "BANKNIFTY": "Nifty Bank", "INDIAVIX": "India VIX"}[idx],
                            "date": dt.datetime.fromtimestamp(last.t, IST).date().isoformat(), "close": round(last.c, 2),

@@ -203,6 +203,7 @@ def _from_kite(kd: K.KiteData, sym: str, tf: str, rng: str, now: dt.datetime, ba
             if today_hist is None:
                 today_hist = kite_bars(kd, sym, tf, today, today, now)
                 _hist.put(("today", sym, tf), today_hist)
+                bars_src.fill(sym, tf, today_hist)          # gap filled once: later calls stop re-downloading it
         bars = _merge(earlier, today_hist, bars_src.bars(sym, tf))
         source = "kite_live"
     else:
@@ -269,6 +270,19 @@ def quotes(symbols: list[str]) -> list[Quote]:
             out[s] = Quote(symbol=s, last=last, prev_close=prev, change_pct=round((last / prev - 1) * 100, 2) if prev else None,
                            as_of=int(time.time()))
     return [out[s] for s in (normalize(x) for x in symbols) if s in out]
+
+
+def future_basis(contract: str, underlying: str) -> tuple[float, float] | None:
+    """(futures price, underlying price) from Kite right now, or None without a Kite login today. The futures
+    price minus the underlying's is the basis: the signal's index levels shift by it onto the contract."""
+    if K.current() is None:
+        return None
+    try:
+        got = {q.symbol: q.last for q in quotes([contract, underlying])}
+    except yahoo.MarketDataError:
+        return None
+    fut, under = got.get(contract.upper()), got.get(normalize(underlying))
+    return (fut, under) if fut and under else None
 
 
 def live_price(symbol: str) -> float | None:

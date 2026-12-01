@@ -21,6 +21,8 @@ conflict when another strategy flags the same stock in the opposite direction.
 from __future__ import annotations
 
 import datetime as dt
+import logging
+import re
 import secrets
 import threading
 import time
@@ -31,6 +33,8 @@ from app.db import db, eq
 from app.market import feed, nse
 from app.signals.scan import scan
 from app.strategies.library import describe
+
+log = logging.getLogger(__name__)
 
 CONFIDENCE_ORDER = {"high": 3, "medium": 2, "low": 1, "no track record": 0}
 STOCK_UNIVERSE = "NIFTY100"            # covers the Nifty 50 and most of Nifty Bank
@@ -86,6 +90,35 @@ def _key(s: dict) -> tuple:
             ri["evidence_r"] if ri["evidence_r"] is not None else -9, s["created_at"])
 
 
+STALE_SHARE = 0.5        # the price has covered half the way to the target: most of the reward is gone
+
+
+def entering_now(sig: dict) -> dict | None:
+    """The signal's own stop and target (never moved: that would be an untested trade) against the price at scan time.
+    Says what entering now gets you: reward:risk now vs at the signal, how far the price already went, or that it failed."""
+    plan, now = (sig.get("explanation") or {}).get("plan") or {}, sig.get("now")
+    entry, stop, target = plan.get("entry"), plan.get("stop"), plan.get("target")
+    if not now or entry is None or stop is None:
+        return None
+    px, long = float(now["price"]), sig.get("side") == "buy"
+    risk = (px - stop) if long else (stop - px)
+    reward = ((target - px) if long else (px - target)) if target is not None else None
+    full = abs(target - entry) if target is not None else None
+    moved = ((px - entry) if long else (entry - px)) / full if full else None
+    if risk <= 0:
+        state, note = "failed", "the price is already beyond the stop: the setup has failed"
+    elif reward is not None and reward <= 0:
+        state, note = "done", "the price already reached the target: nothing left to take"
+    elif moved is not None and moved >= STALE_SHARE:
+        state, note = "late", f"the price already went {moved:.0%} of the way to the target: most of the reward is gone"
+    elif reward is not None and reward < risk:
+        state, note = "worse", "the price moved since the signal: the reward is now smaller than the risk"
+    else:
+        state, note = "ok", None
+    return {"price": px, "t": now["t"], "rr": round(reward / risk, 2) if reward is not None and risk > 0 else None,
+            "moved": round(moved, 2) if moved is not None else None, "state": state, "note": note}
+
+
 def rank(signals: list[dict]) -> list[dict]:
     """Signals -> trade ideas (one per stock and direction), best first. Pure: no I/O.
 
@@ -107,7 +140,7 @@ def rank(signals: list[dict]) -> list[dict]:
     for (symbol, side), sigs in ideas.items():
         sigs.sort(key=_key, reverse=True)
         best = sigs[0]
-        out.append({"symbol": symbol, "side": side, "best": best, "signals": sigs, "fno": _has_fno(symbol),
+        out.append({"symbol": symbol, "side": side, "best": best, "signals": sigs, "fno": _has_fno(symbol), "now": entering_now(best),
                     "segment": "index" if symbol.endswith("-FUT") else "stock",
                     "strategies": sorted({x["strategy_id"] for x in sigs}),
                     "confidence": best["rank_info"]["confidence"], "fresh": any(x.get("fresh") for x in sigs),
@@ -171,7 +204,7 @@ def start(user_id: str | None, at: str | None = None) -> dict:
             _jobs.pop(k, None)
         for j in _jobs.values():                           # a sweep running or just finished: reuse it
             if j["key"] == key and (j["status"] == "running" or now - j["started"] < REUSE_SECONDS):
-                return view(j)
+                return mark_held(view(j), user_id)
         job = {"id": secrets.token_hex(6), "key": key, "user_id": user_id, "status": "running", "started": now,
                "progress": {"done": 0, "total": len(items)}, "plan": [{k: it[k] for k in ("strategy", "name", "version", "label", "universe")} for it in items],
                "errors": [], "ideas": []}
@@ -184,7 +217,62 @@ def get(job_id: str, user_id: str | None) -> dict | None:
     j = _jobs.get(job_id)
     if not j or j["user_id"] != user_id:
         return None
-    return view(j)
+    return mark_held(view(j), user_id)
+
+
+# ---------------------------------------------------------------- ideas you already hold
+
+_FUT = re.compile(r"\d{2}(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)FUT$")
+BULLISH = ("long_call", "bull", "short_put")
+BEARISH = ("long_put", "bear", "short_call")
+
+
+def _underlying(symbol: str | None) -> str | None:
+    """RELIANCE, RELIANCE-FUT, RELIANCE26DECFUT -> RELIANCE; NIFTY-FUT, NIFTY26DECFUT -> NIFTY."""
+    if not symbol:
+        return None
+    s = symbol.upper().removesuffix("-FUT")
+    return _FUT.sub("", s)
+
+
+def _direction(d: dict, side: str | None) -> str | None:
+    if d.get("kind") == "option":
+        t = (d.get("template") or "").lower()
+        return "buy" if t.startswith(BULLISH) else "sell" if t.startswith(BEARISH) else None
+    return side
+
+
+def held(user_id: str) -> dict[tuple[str, str], str]:
+    """(underlying, buy/sell) -> what you hold: open trades (paper and live) and entry orders still working."""
+    out: dict[tuple[str, str], str] = {}
+    d = db()
+    for t in d.select("trades", {"user_id": eq(user_id), "exit_ts": "is.null"}, columns="symbol,side,mode,entry_context"):
+        ctx = t.get("entry_context") or {}
+        u = _underlying(ctx.get("underlying") or ctx.get("proxy_symbol") or t["symbol"])
+        side = _direction(ctx, t["side"])
+        if u and side:
+            out[(u, side)] = f"{t['mode']} trade open: {t['symbol']}"
+    for o in d.select("orders", {"user_id": eq(user_id), "state": "in.(working,placed)"}, columns="params,mode"):
+        p = o.get("params") or {}
+        if p.get("leg") != "entry":
+            continue
+        u = _underlying(p.get("proxy_symbol") or p.get("app_symbol") or p.get("data_symbol") or p.get("symbol"))
+        side = _direction(p, p.get("side"))
+        if u and side:
+            out.setdefault((u, side), f"{o['mode']} order working: {p.get('symbol')}")
+    return out
+
+
+def mark_held(v: dict, user_id: str | None) -> dict:
+    """Each idea you already hold in the same direction gets `held` (shown apart, so it is not taken twice)."""
+    if not user_id or not v.get("ideas"):
+        return v
+    try:
+        h = held(user_id)
+    except Exception as e:  # noqa: BLE001 - no database: show every idea
+        log.debug("open positions unavailable: %s", e)
+        return v
+    return {**v, "ideas": [{**i, "held": h.get((_underlying(i["symbol"]), i["side"]))} for i in v["ideas"]]}
 
 
 def view(j: dict) -> dict:

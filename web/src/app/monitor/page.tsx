@@ -236,9 +236,22 @@ export default function MonitorPage() {
                       <div className="flex items-center justify-between"><span className="eyebrow">Option</span><span className="num">P&amp;L <Pnl v={m.option.pnl} /></span></div>
                       {m.option.legs.map((lg) => (
                         <p key={lg.contract} className="num mt-1 text-muted">
-                          <span className="text-fg">{lg.contract}</span> · in {px(lg.entry)} · bid {px(lg.bid)} · Δ {lg.delta ?? "–"} · θ {lg.theta ?? "–"}/day · IV {lg.iv ?? "–"}%
+                          <span className="text-fg">{lg.contract}</span> · in {px(lg.entry)} · bid {px(lg.bid)} · Δ {lg.delta ?? "–"} · θ {lg.theta ?? "–"}/day · IV {lg.iv_entry != null ? <>{lg.iv_entry}% → </> : null}{lg.iv ?? "–"}%{lg.iv_change != null && <span className={lg.iv_change < 0 ? "text-down" : lg.iv_change > 0 ? "text-up" : ""}> ({lg.iv_change > 0 ? "+" : ""}{lg.iv_change} since entry)</span>}
                         </p>
                       ))}
+                      {m.option.pnl_parts ? (
+                        <div className="mt-2 border-t border-line pt-2">
+                          <p className="eyebrow">Why the P&amp;L is {inr(m.option.pnl_parts.total)}</p>
+                          <dl className="num mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+                            {([[`${m.underlying} ${m.option.pnl_parts.index_points >= 0 ? "+" : ""}${m.option.pnl_parts.index_points} pts`, m.option.pnl_parts.index_move],
+                              ["IV change", m.option.pnl_parts.iv_change], ["Bid-ask spread", m.option.pnl_parts.spread],
+                              ["Time decay and other", m.option.pnl_parts.time_and_other]] as [string, number][]).map(([k, v]) => (
+                              <div key={k} className="flex justify-between"><dt className="text-muted">{k}</dt><dd><Pnl v={v} /></dd></div>
+                            ))}
+                          </dl>
+                          <p className="mt-1 text-2xs text-subtle">Estimates from the greeks at entry.</p>
+                        </div>
+                      ) : !m.trade.exit_ts && <p className="mt-1 text-2xs text-subtle">No P&amp;L split: this trade was filled before the IV at entry was saved.</p>}
                       <p className="num mt-1 text-2xs text-subtle">exits at {m.option.stop_pnl != null ? inr(m.option.stop_pnl) : "–"} / {m.option.target_pnl != null ? inr(m.option.target_pnl) : "–"} or the levels above · {m.option.source === "kite" ? "Kite" : "NSE"} {m.option.as_of}</p>
                     </div>
                   )}

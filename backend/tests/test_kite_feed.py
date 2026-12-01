@@ -203,6 +203,12 @@ class TestSourceOrder:
         assert c.source == "kite_live"
         assert [(dt.datetime.fromtimestamp(x.t, IST).strftime("%H:%M"), x.o) for x in c.bars][:4] == [
             ("09:15", 1100.0), ("09:20", 1101.0), ("09:25", 1102.0), ("09:30", 2000.0)]
+        assert not b.missing("RELIANCE", "5m", at(9, 36))       # the gap is filled once ...
+        before = len(fake.calls)
+        feed._hist.data.clear()                                 # the 60-second cache has expired
+        feed.candles("RELIANCE", "5m", "1d", now=at(9, 38))
+        today_calls = [x for x in fake.calls[before:] if x[0] == "historical"]
+        assert today_calls == []                                # ... not re-downloaded on every scan
 
     def test_a_kite_failure_falls_back_to_yahoo(self, fake, monkeypatch):
         calls = []

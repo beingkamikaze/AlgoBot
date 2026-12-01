@@ -160,7 +160,7 @@ export default function BacktestsPage() {
               <p className="text-2xs leading-relaxed text-subtle">
                 Data: Yahoo 5-minute bars (about 60 sessions) and 15-minute bars, kept and extended locally every run. Costs: Zerodha intraday charges.
                 {strategyId.includes("option") || strategyId === "iron_fly_intraday" ? " Option strategies: prices are MODELED with Black-76 from India VIX (no free option history), in trading time; indicative only." : null}
-                {universe === "INDEXFUT" && " Index futures: one lot per trade, futures charges, priced from the index until Kite data is connected (no volume, so VWAP filters are skipped)."}
+                {universe === "INDEXFUT" && " Index futures: one lot per trade, futures charges, priced from the index (the contract trades at a small premium or discount to it; no volume, so VWAP filters are skipped)."}
               </p>
               {error && <Notice tone="error">{error}</Notice>}
             </div>

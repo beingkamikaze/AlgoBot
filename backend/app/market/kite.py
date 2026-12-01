@@ -16,6 +16,7 @@ import datetime as dt
 import gzip
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -191,9 +192,19 @@ class KiteData:
         return self._call("other", self.raw.basket_order_margins, orders, consider_positions=False) or {}
 
 
+_NFO_FUT = re.compile(r"^[A-Z&-]+\d{2}(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)FUT$")
+
+
+def is_nfo_future(symbol: str) -> bool:
+    """A futures contract by Kite's tradingsymbol, e.g. BANKNIFTY26DECFUT."""
+    return bool(_NFO_FUT.match(symbol.upper()))
+
+
 def key_for(symbol: str) -> str:
-    """Our symbol -> Kite's quote key: NSE:RELIANCE, NSE:NIFTY 50."""
+    """Our symbol -> Kite's quote key: NSE:RELIANCE, NSE:NIFTY 50, NFO:BANKNIFTY26DECFUT."""
     s = symbol.upper()
+    if is_nfo_future(s):
+        return f"NFO:{s}"
     return f"NSE:{KITE_INDEX[s]}" if s in KITE_INDEX else f"NSE:{s}"
 
 

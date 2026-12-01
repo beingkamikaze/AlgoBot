@@ -22,7 +22,7 @@ from app.backtest.engine import BacktestConfig, Trade, run_symbol
 from app.backtest.metrics import full_report
 from app.core.calendar import IST
 from app.core.instruments import INDEX_FUTURE_SYMBOLS, resolve
-from app.market import nse, store, yahoo
+from app.market import feed, nse, store, yahoo
 from app.strategies.base import Candidate, Frame
 from app.options.backtest import OPTION_STRATEGIES, Cfg as OptCfg
 from app.strategies.library import make
@@ -53,10 +53,10 @@ class RegimeBook:
         self.vix_prev: dict[str, float] = {}
         self.nifty_gap: dict[str, float] = {}
         try:
-            vix = yahoo.candles("INDIAVIX", "1d", "10y").bars
+            vix = feed.candles("INDIAVIX", "1d", "10y").bars
             for a, b in zip(vix, vix[1:]):
                 self.vix_prev[dt.datetime.fromtimestamp(b.t, IST).date().isoformat()] = a.c
-            nifty = yahoo.candles("NIFTY", "1d", "10y").bars
+            nifty = feed.candles("NIFTY", "1d", "10y").bars
             for a, b in zip(nifty, nifty[1:]):
                 self.nifty_gap[dt.datetime.fromtimestamp(b.t, IST).date().isoformat()] = (b.o / a.c - 1) * 100
         except yahoo.MarketDataError:

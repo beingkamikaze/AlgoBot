@@ -55,6 +55,7 @@ def scan(strategy_id: str, params: dict, symbols: list[str], at: str | None = No
         cutoff = dt.datetime.combine(day, dt.time(hh, mm), IST)   # replay the latest session up to `at`
 
     sources: list[str] = []
+    nows: dict[str, tuple[float, int]] = {}            # symbol -> (price at scan time, unix time): what entering now costs
 
     def one(sym: str):
         inst = resolve(sym, day)
@@ -66,6 +67,8 @@ def scan(strategy_id: str, params: dict, symbols: list[str], at: str | None = No
         if not bars:
             return []
         f = Frame(dataclasses.replace(c, bars=bars))
+        live = c.last_price if not at and c.last_price else None
+        nows[inst.symbol] = (float(live if live else bars[-1].c), int(c.as_of if live and c.as_of else bars[-1].t + secs))
         session = day.isoformat()              # signals from the latest session only
         out = []
         for i in range(len(f)):
@@ -92,7 +95,9 @@ def scan(strategy_id: str, params: dict, symbols: list[str], at: str | None = No
     for f, cand in sorted(found, key=lambda x: -int(x[0].t[x[1].signal_index])):
         sig = build(strategy, f, cand, regime)
         age_bars = (len(f) - 1) - cand.signal_index
-        signals.append({**sig.model_dump(mode="json"), "fresh": age_bars == 0, "bars_ago": age_bars})
+        now_px = nows.get(f.symbol)
+        signals.append({**sig.model_dump(mode="json"), "fresh": age_bars == 0, "bars_ago": age_bars,
+                        "now": {"price": round(now_px[0], 2), "t": now_px[1]} if now_px else None})
     return {"strategy": {"id": strategy.id, "name": strategy.name, "version_key": strategy.version_key},
             "as_of": cutoff.isoformat(timespec="minutes"), "session": session, "replay": bool(at),
             "market_open_now": day == now.date() and now.time() < CLOSE, "regime": regime,

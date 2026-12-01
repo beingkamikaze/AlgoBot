@@ -368,6 +368,40 @@ class TestTickets:
         assert fdb.select("orders", {"id": f"eq.{c['id']}"})[0]["state"] == "proposed"
 
 
+class TestRealFuturesPrice:
+    def test_kite_key_for_futures_contracts_is_nfo(self):
+        from app.market import kite as K
+        assert K.key_for("BANKNIFTY26DECFUT") == "NFO:BANKNIFTY26DECFUT"
+        assert K.key_for("RELIANCE") == "NSE:RELIANCE" and K.key_for("NIFTY") == "NSE:NIFTY 50"
+
+    def test_with_kite_the_ticket_uses_the_contract_price_and_shifts_levels_by_the_basis(self, env, monkeypatch):
+        fdb, _ = env
+        from app.market import feed
+        monkeypatch.setattr(feed, "future_basis", lambda c, u: (25860.0, 25800.0))         # future 60 over the index
+        monkeypatch.setattr(paper, "last_price", lambda s: 25800.0)
+        o = paper.propose(UID, None, symbol="NIFTY-FUT", side="buy", stop=25750.0, target=25900.0)
+        p = o["params"]
+        assert p["data_symbol"].endswith("FUT") and p["proxy_symbol"] == "NIFTY" and not p["price_is_proxy"]
+        assert (p["stop"], p["target"]) == (25810.0, 25960.0) and p["limit"] > 25860.0
+        assert p["basis"]["basis"] == 60.0 and p["basis"]["index_stop"] == 25750.0
+
+    def test_without_kite_the_ticket_is_priced_from_the_index(self, env, monkeypatch):
+        fdb, _ = env
+        from app.market import feed
+        monkeypatch.setattr(feed, "future_basis", lambda c, u: None)
+        monkeypatch.setattr(paper, "last_price", lambda s: 25800.0)
+        p = paper.propose(UID, None, symbol="NIFTY-FUT", side="buy", stop=25750.0, target=25900.0)["params"]
+        assert p["data_symbol"] == "NIFTY" and p["price_is_proxy"] and p["basis"] is None and p["stop"] == 25750.0
+
+    def test_if_kite_stops_the_trade_follows_the_index_shifted_by_the_basis(self, monkeypatch):
+        from app.market.models import Bar
+        bars = {"NIFTY26OCTFUT": [], "NIFTY": [Bar(t=1, o=100.0, h=110.0, l=90.0, c=105.0, v=0, complete=True)]}
+        monkeypatch.setattr(paper, "_bars_1m", lambda s, cache: bars[s])
+        ctx = {"data_symbol": "NIFTY26OCTFUT", "kind": "future", "proxy_symbol": "NIFTY", "basis": {"basis": 60.0}}
+        b = paper._priced_bars(ctx, {})[0]
+        assert (b.o, b.h, b.l, b.c) == (160.0, 170.0, 150.0, 165.0)
+
+
 class TestPaperOverride:
     def ticket(self, fdb, monkeypatch, **kw):
         monkeypatch.setattr(paper, "last_price", lambda s: 1190.0)
@@ -382,6 +416,16 @@ class TestPaperOverride:
         assert out["state"] == "working" and out["risk_verdict"]["overridden"]
         assert out["params"]["override"]["reasons"] and out["params"]["override"]["note"] == "testing a bigger size"
         assert any(a["action"] == "risk_override" for a in fdb.select("audit_log", {}))
+
+    def test_when_limits_allow_nothing_the_smallest_order_can_be_overridden(self, env, monkeypatch):
+        fdb, _ = env
+        monkeypatch.setattr(paper, "last_price", lambda s: 1190.0)
+        fdb.update("risk_limits", {"user_id": f"eq.{UID}"}, {"max_loss_per_trade": 5})        # not even one share fits
+        o = paper.propose(UID, None, symbol="RELIANCE", side="buy", stop=1178.0, target=1214.0)
+        v = o["risk_verdict"]
+        assert o["params"]["qty"] == 1 and v["verdict"] == "BLOCK" and v["overridable"]
+        assert v["numbers"].get("max_loss") and "smallest order" in v["warnings"][0]
+        assert paper.approve(UID, None, o["id"], override=True, reason="my call")["state"] == "working"
 
     def test_without_override_a_block_is_still_rejected(self, env, monkeypatch):
         fdb, _ = env

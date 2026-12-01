@@ -134,6 +134,11 @@ def build(c: Chain, template: str, params: dict | None = None, now: dt.datetime 
     if lots < 1:
         raise ValueError("lots must be 1 or more")
     atm = c.atm()
+    if p.get("strike") is not None:                     # the exact strike a card showed: the ticket buys that one, even
+        k = float(p["strike"])                           # if the price has since moved closer to the next strike
+        if k not in c.rows:
+            raise ValueError(f"strike {k:g} is not in the {c.underlying} chain for {c.expiry}")
+        atm = k
     width = step * int(p["width"])
     off = step * int(p["offset"])
     legs: list[Leg] = []

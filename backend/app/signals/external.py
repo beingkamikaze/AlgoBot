@@ -54,7 +54,8 @@ def card_for_alert(source: dict, alert, symbol: str) -> dict:
         except Exception:  # noqa: BLE001
             risks.append("News could not be checked right now.")
     else:
-        risks.append(f"Futures are priced from the {inst.data_symbol} index until Kite data is connected.")
+        risks.append(f"The alert is on the {inst.data_symbol} index: with a Kite login the ticket uses the real futures price "
+                     "and moves the levels by the basis; without one it is priced from the index.")
     confidence = grade_confidence(evidence)
     rec = evidence[0] if evidence else None
     track = (f"Your paper trades from this alert: {rec.trades}, averaging {rec.expectancy_r:+.2f}R after costs."
