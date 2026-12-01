@@ -177,8 +177,9 @@ def test_the_agent_looks_only_when_something_happened_and_keeps_to_its_budget(fd
     with pytest.raises(desk.AgentError, match="closed"):
         look(dt.datetime(2026, 11, 7, 12, 0, tzinfo=UTC), FakeModel(), force=True)  # Saturday
     monkeypatch.setattr(desk, "looks_today", lambda now: 16)
-    with pytest.raises(desk.AgentError, match="looks are used"):
-        look(NOW + dt.timedelta(minutes=6), FakeModel(), force=True)
+    desk.state.update(last_facts=None, last_look=None)                         # something to look at: a fresh day
+    assert look(NOW + dt.timedelta(minutes=40), FakeModel()) is None and "looks are used" in desk.state["status"]
+    assert look(NOW + dt.timedelta(minutes=41), FakeModel(), force=True) is not None   # a look you ask for is never refused
 
 
 def test_the_agent_code_never_sizes_or_places_a_trade():

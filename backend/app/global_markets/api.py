@@ -369,6 +369,7 @@ async def agent_desk(user: User = Depends(current_user)) -> dict:
             "in_asia": bool(m.is_open and (desk.part(now) or [None])[0] == "asia" and s.global_agent_asia_looks > 0),
             "asia_looks": s.global_agent_asia_looks, "late_looks": s.global_agent_late_looks,
             "ai_ready": s.llm_configured, "looks_per_day": s.global_agent_looks_per_day,
+            "paused": desk.control()["paused"], "extra_looks": desk.extra_looks(now), "more_step": desk.MORE_STEP,
             "cooldown_minutes": s.global_agent_cooldown_minutes, "idea_minutes": desk.IDEA_MINUTES}
 
 
@@ -379,6 +380,16 @@ async def agent_idea(idea_id: str, user: User = Depends(current_user)) -> dict:
     if not idea:
         raise HTTPException(404, "no such idea")
     return idea
+
+
+class AgentControl(BaseModel):
+    action: str = Field(pattern="^(pause|resume|more)$")
+
+
+@router.post("/agent/control")
+async def agent_control(body: AgentControl, user: User = Depends(current_user)) -> dict:
+    """Pause or resume the agent's automatic looks, or give the part of today you are in 4 more. "Ask the agent now" always works."""
+    return await _desk(desk.set_control, body.action)
 
 
 @router.post("/agent/look")

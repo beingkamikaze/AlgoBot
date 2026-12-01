@@ -35,3 +35,10 @@ def no_real_gold_lab(monkeypatch):
     """The gold scanner asks the Lab for approved versions: tests get none unless they supply some."""
     from app.global_markets import lab
     monkeypatch.setattr(lab, "approved", lambda: [])
+
+
+@pytest.fixture(autouse=True)
+def private_agent_control(monkeypatch, tmp_path):
+    """Tests keep the agent's pause and extra looks in a temporary file, never in the app's own."""
+    from app.global_markets.agent import desk
+    monkeypatch.setattr(desk, "CONTROL_FILE", tmp_path / "agent_control.json")

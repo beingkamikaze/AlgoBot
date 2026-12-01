@@ -13,9 +13,11 @@ Flow: watcher (code) -> trigger -> strategist (GPT-5) -> rule check (code) -> re
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import threading
 import time
+from pathlib import Path
 
 from app.ai.client import AIError, chat_json, chat_model
 from app.config import get_settings
@@ -92,6 +94,61 @@ def hours_text() -> str:
     return f"{start} to {end}"
 
 
+CONTROL_FILE = Path(__file__).resolve().parents[3] / "data" / "global" / "agent_control.json"
+MORE_STEP = 4
+MAX_EXTRA = 40                     # extra looks you can add to one part of one day
+
+
+def control() -> dict:
+    """Your manual controls, saved so a restart keeps them: {"paused": bool, "extra": {"<trading day>|<part>": n}}."""
+    try:
+        c = json.loads(CONTROL_FILE.read_text())
+        return {"paused": bool(c.get("paused")), "extra": dict(c.get("extra") or {})}
+    except (OSError, ValueError):
+        return {"paused": False, "extra": {}}
+
+
+def _save_control(c: dict) -> None:
+    CONTROL_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONTROL_FILE.write_text(json.dumps(c))
+
+
+def _extra_key(now: dt.datetime) -> str | None:
+    p = part(now)
+    return f"{trading_day(now).isoformat()}|{p[0]}" if p else None
+
+
+def extra_looks(now: dt.datetime) -> int:
+    key = _extra_key(now)
+    return int(control()["extra"].get(key, 0)) if key else 0
+
+
+def set_control(action: str, now: dt.datetime | None = None) -> dict:
+    """pause: no automatic looks until you resume ("Ask the agent now" still works). resume: back to watching.
+    more: MORE_STEP extra automatic looks for the part of today you are in (Asian, main or late hours)."""
+    now = now or _now()
+    c = control()
+    if action == "pause":
+        c["paused"] = True
+    elif action == "resume":
+        c["paused"] = False
+    elif action == "more":
+        key = _extra_key(now)
+        if key is None:
+            raise AgentError("outside the agent's hours: extra looks are for the part of the day you are in")
+        today = trading_day(now).isoformat()
+        c["extra"] = {k: v for k, v in c["extra"].items() if k.startswith(today)}       # older days are gone
+        c["extra"][key] = min(MAX_EXTRA, int(c["extra"].get(key, 0)) + MORE_STEP)
+    else:
+        raise AgentError(f"unknown action {action!r}: pause, resume or more")
+    _save_control(c)
+    return {**c, "extra_now": extra_looks(now)}
+
+
+def cap_for(name: str, now: dt.datetime) -> int:
+    return allowance(name) + extra_looks(now)
+
+
 def allowance(name: str) -> int:
     s = get_settings()
     return {"asia": s.global_agent_asia_looks, "main": s.global_agent_looks_per_day, "late": s.global_agent_late_looks}[name]
@@ -150,7 +207,7 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             return None
         m = market_status(now)
         here = part(now) if m.is_open else None
-        if here and allowance(here[0]) <= 0:
+        if here and cap_for(here[0], now) <= 0:
             here = None
         if not m.is_open:
             state.update(status=f"waiting: {m.reason or 'the market is closed'}")
@@ -159,6 +216,9 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             return None
         if here is None and not force:
             state.update(status="waiting: outside the agent's hours (" + hours_text() + ")")
+            return None
+        if not force and control()["paused"]:
+            state.update(status="paused by you: no automatic looks until you resume (Ask the agent now still works)")
             return None
         source = feed.default_source()
         market = bars_by_tf if bars_by_tf is not None else _market(SYMBOL, source)
@@ -180,17 +240,13 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             state.update(status=f"watching: cooling down (one look every {s.global_agent_cooldown_minutes} minutes)")
             return None
         used = looks_today(now)
+        state["error"] = None                 # the database answered: an earlier failure (e.g. a dropped connection) is over
         name = here[0] if here else "main"
-        cap = allowance(name)
+        cap = cap_for(name, now)
         label = {"asia": "the Asian hours'", "main": "today's", "late": "the late hours'"}[name]
-        if used >= cap:
-            state.update(status=f"resting: {label} {cap} looks are used", looks_today=used)
-            if force:
-                more = {"asia": "more start when the main window opens (08:00 London)",
-                        "main": "more start at 11:00 New York" if allowance("late") > 0 else
-                                "the count resets with the trading day (17:00 New York)",
-                        "late": "the count resets with the trading day (17:00 New York)"}[name]
-                raise AgentError(f"{label} {cap} looks are used; {more}")
+        if used >= cap and not force:                  # a look you ask for is never refused for the allowance
+            state.update(status=f"resting: {label} {cap} looks are used (press +{MORE_STEP} looks for more, or Ask the agent now)",
+                         looks_today=used)
             return None
         state.update(last_facts=facts, last_look=now)
         try:

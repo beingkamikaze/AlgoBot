@@ -156,6 +156,20 @@ export function GlobalAgentView() {
     }
   }
 
+  async function setControl(action: "pause" | "resume" | "more") {
+    setAsking(true);
+    try {
+      await api("/global/agent/control", { method: "POST", body: { action } });
+      toast("success", action === "pause" ? "Agent paused" : action === "resume" ? "Agent watching again" : `${data?.more_step ?? 4} more looks for now`,
+        action === "pause" ? "No automatic looks until you resume. Ask the agent now still works." : undefined);
+      await load();
+    } catch (e) {
+      toast("error", "Could not change the agent", (e as Error).message);
+    } finally {
+      setAsking(false);
+    }
+  }
+
   async function askNow() {
     setAsking(true);
     try {
@@ -180,8 +194,15 @@ export function GlobalAgentView() {
         subtitle="GPT-5 watches live gold, looks when something happens, and proposes a trade or passes. A second agent argues against each idea. You decide."
         actions={data && (
           <div className="flex items-center gap-2">
-            <Badge tone={data.market_open ? "up" : "neutral"}>{data.market_open ? (data.part ? { asia: "Asian hours: watching", main: "Main window: watching", late: "Late hours: watching" }[data.part] : "Market open: not watching") : "Market closed"}</Badge>
-            <button className="btn btn-primary" disabled={asking || !data.market_open || !data.ai_ready || !data.enabled} onClick={askNow}>
+            <Badge tone={data.market_open ? "up" : "neutral"}>{data.market_open ? (data.paused ? "Paused by you" : data.part ? { asia: "Asian hours: watching", main: "Main window: watching", late: "Late hours: watching" }[data.part] : "Market open: not watching") : "Market closed"}</Badge>
+            <button className="btn" disabled={asking || !data.enabled} onClick={() => setControl(data.paused ? "resume" : "pause")}
+              title={data.paused ? "Start automatic looks again" : "Stop automatic looks; Ask the agent now still works"}>
+              {data.paused ? "Resume watching" : "Pause watching"}
+            </button>
+            <button className="btn" disabled={asking || !data.part || !data.enabled} onClick={() => setControl("more")}
+              title="More automatic looks for the part of today you are in (Asian, main or late hours)">+{data.more_step} looks</button>
+            <button className="btn btn-primary" disabled={asking || !data.market_open || !data.ai_ready || !data.enabled} onClick={askNow}
+              title="One look right now: works even when the looks are used up or the agent is paused">
               {asking ? "Looking…" : "Ask the agent now"}
             </button>
           </div>
@@ -200,7 +221,8 @@ export function GlobalAgentView() {
       <div className="mt-4">
         <StatStrip cols={4}>
           <Stat label="Agent" value={<span className="text-[14px]">{st?.status ?? "–"}</span>} loading={!data} />
-          <Stat label={data?.part === "asia" ? "Asian looks" : data?.part === "late" ? "Late looks" : "Looks today"} value={data ? `${st?.looks_today ?? 0} of ${data.part === "asia" ? data.asia_looks : data.part === "late" ? data.late_looks : data.looks_per_day}` : "–"} sub={data && `at most one every ${data.cooldown_minutes} min`} loading={!data} />
+          <Stat label={data?.part === "asia" ? "Asian looks" : data?.part === "late" ? "Late looks" : "Looks today"} value={data ? `${st?.looks_today ?? 0} of ${(data.part === "asia" ? data.asia_looks : data.part === "late" ? data.late_looks : data.looks_per_day) + (data.extra_looks ?? 0)}` : "–"}
+            sub={data && (data.paused ? "paused by you" : `${data.extra_looks ? `incl. ${data.extra_looks} extra you added · ` : ""}at most one every ${data.cooldown_minutes} min`)} loading={!data} />
           <Stat label="Last look" value={st?.last_look ? `${time(st.last_look)} IST` : "–"} loading={!data} />
           <Stat label="Ideas so far, average if taken" value={data?.record.all.judged ? <RValue v={data.record.all.avg_r ?? null} /> : "–"}
             sub={data && `${data.record.all.ideas} trade ideas from ${data.record.looks} looks`} loading={!data} />

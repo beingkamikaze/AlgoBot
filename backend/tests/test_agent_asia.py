@@ -42,8 +42,9 @@ def test_the_agent_looks_in_the_asian_session_on_its_own_allowance(fdb, monkeypa
         r["created_at"] = ASIA.isoformat()                                  # the fake database stamps the real clock
     assert desk.looks_today(ASIA) == 1 and desk.looks_today(NOW) == 0       # London's 16 are untouched
     monkeypatch.setattr(desk, "looks_today", lambda now: 8)
-    with pytest.raises(desk.AgentError, match="the Asian hours' 8 looks are used; more start when the main window opens"):
-        look(ASIA + dt.timedelta(minutes=30), FakeModel(), force=True)
+    desk.state.update(last_facts=None, last_look=None)
+    assert look(ASIA + dt.timedelta(minutes=30), FakeModel()) is None
+    assert "the Asian hours' 8 looks are used" in desk.state["status"]
 
 
 def test_with_no_asian_allowance_it_waits_for_london(fdb, monkeypatch):  # noqa: F811
@@ -90,3 +91,28 @@ def test_an_old_idea_is_judged_by_the_flat_by_it_was_made_with():
     new = desk.outcome({**base, "facts": {"window": {"flat_by_ny": "16:30"}}}, bars, dt.datetime(2026, 11, 4, tzinfo=UTC))
     assert old["reason"] == new["reason"] == "flat-by" and old["exit_at"].startswith("2026-11-03T18:00")
     assert new["exit_at"].startswith("2026-11-03T21:30")                    # 16:30 New York in winter
+
+
+def test_an_old_error_clears_once_the_database_answers_again(fdb, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(desk, "get_settings", lambda: settings())
+    desk.state.update(error="GET global_agent_ideas: connection to Supabase failed (ConnectError)")
+    monkeypatch.setattr(desk, "looks_today", lambda now: 16)                       # resting: the main window's looks are used
+    assert look(NOW, FakeModel()) is None
+    assert desk.state["error"] is None and "looks are used" in desk.state["status"]
+
+
+def test_pause_stops_automatic_looks_but_not_yours_and_more_adds_looks(fdb, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(desk, "get_settings", lambda: settings())
+    desk.set_control("pause", NOW)
+    assert look(NOW, FakeModel()) is None and "paused by you" in desk.state["status"]
+    assert look(NOW + dt.timedelta(minutes=1), FakeModel(), force=True) is not None        # Ask the agent now still works
+    desk.set_control("resume", NOW)
+    monkeypatch.setattr(desk, "looks_today", lambda now: 16)
+    desk.state.update(last_facts=None, last_look=None)
+    assert look(NOW + dt.timedelta(minutes=30), FakeModel()) is None and "looks are used" in desk.state["status"]
+    out = desk.set_control("more", NOW + dt.timedelta(minutes=30))
+    assert out["extra_now"] == 4 and desk.cap_for("main", NOW + dt.timedelta(minutes=30)) == 20
+    assert look(NOW + dt.timedelta(minutes=31), FakeModel()) is not None                  # 16 used, 20 allowed: it looks again
+    assert desk.extra_looks(NOW + dt.timedelta(days=1)) == 0                               # extra looks are for today only
+    with pytest.raises(desk.AgentError, match="unknown action"):
+        desk.set_control("explode", NOW)
