@@ -83,7 +83,7 @@ def test_the_vwap_pullback_is_research_only_and_the_scanner_skips_it(monkeypatch
     monkeypatch.setattr(scanner, "db", lambda: type("D", (), {"select": lambda *a, **k: []})())
     monkeypatch.setattr(scanner.feed, "default_source", lambda: "spot")
     scanner.scan(dt.datetime(2026, 11, 3, 9, tzinfo=dt.timezone.utc), bars_by_tf={"5m": [], "15m": [], "1m": []})
-    assert "vwap-pullback" not in seen and "ema-pullback" in seen and len(STRATEGIES) == 9
+    assert "vwap-pullback" not in seen and "ema-pullback" in seen and len(STRATEGIES) == 13
 
 
 def _sig(i, sid, side, minute, state="new"):

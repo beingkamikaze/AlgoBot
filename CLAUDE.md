@@ -73,6 +73,8 @@ record, and they are never used to choose settings. Since 30 Nov 2026 (the user'
 - 2026-11-30: six more gold strategies, settings fixed before any ran (`global_markets/strategies/more.py`: EMA trend pullback
   and liquidity sweep with the 4-hour trend from the user's ChatGPT plan, Supertrend flip, previous-day breakout, Asian range
   fade, VWAP pullback on tick volume, research only): all lose after costs (-0.09R to -0.23R). All nine gold strategies lose.
+- 2026-12-01: four documented gold ideas (`global_markets/strategies/proven.py`: Asian-hours drift, CPI/jobs spike fade, NR7
+  breakout, London PM fix fade; fixed in advance): all lose after costs (-0.02R to -0.18R). Thirteen gold strategies, all losing.
 - 2026-11-13: intraday Nifty short straddle (09:20 ATM, per-leg stop +25/30 %, optional move-to-cost, out 15:15) on
   ESTIMATED option prices (Black-76 + intraday VIX; `backend/app/fno_research/straddle.py`), in-sample 2021 to
   2025-02-04 only, no Lab test allowed. The verdict hangs on an unknown, how fast premium melts during the session:

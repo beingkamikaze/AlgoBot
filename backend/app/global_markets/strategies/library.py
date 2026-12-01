@@ -181,7 +181,8 @@ class FailedBreak(Strategy):
 
 def _all() -> tuple:
     from app.global_markets.strategies.more import MORE        # the six added on 30 Nov 2026
-    return (AsiaBreakout, NyOpenRange, FailedBreak, *MORE)
+    from app.global_markets.strategies.proven import PROVEN    # the four documented ideas added on 1 Dec 2026
+    return (AsiaBreakout, NyOpenRange, FailedBreak, *MORE, *PROVEN)
 
 
 STRATEGIES: dict[str, type[Strategy]] = {s.id: s for s in _all()}

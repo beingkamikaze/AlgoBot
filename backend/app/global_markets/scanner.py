@@ -81,8 +81,8 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
     m = market_status(now)
     if not m.is_open:
         return []
-    w = day_window(m.trading_day, TradingWindow())
-    if w is None or now < w.entry_start:
+    w0 = day_window(m.trading_day, TradingWindow())
+    if w0 is None:
         return []
     inst = resolve(symbol)
     source = feed.default_source()
@@ -94,6 +94,9 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
     runs += [(a["strategy"], STRATEGIES[a["strategy"]], a["params"], a["version"]) for a in approved.values() if a["params"]]
     for sid, cls, params, version in runs:
         strategy = make(sid, params)                            # fixed settings, or a Lab-approved version: never tuned here
+        w = day_window(m.trading_day, cls.window or TradingWindow())       # a strategy may have its own hours
+        if w is None or now < w.entry_start:
+            continue
         tf = strategy.timeframe
         if tf not in frames:
             raw = (bars_by_tf or {}).get(tf)

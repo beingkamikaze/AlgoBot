@@ -200,6 +200,13 @@ the trade is losing. Research days, same trades both ways: New York open range -
 exit, giving up about 1.4R each); Asian breakout -0.296R against -0.244R (a little better, still losing); failed break -0.071R
 against -0.103R. A thesis break is common and many trades recover: exiting on it does not help in general.
 
+**Four documented ideas (1 Dec 2026, `global_markets/strategies/proven.py`, settings fixed before any ran).** Research days, real bid
+and ask, costs: Asian-hours drift (long 18:15 to 02:45 New York) 835 trades, -0.02R a trade (+$302 before costs, $532 of costs: the
+drift is there but smaller than the spread and slippage); fade of the CPI / jobs-report spike (release days from the BLS archives) 62
+trades, -0.14R (about flat in dollars; too few trades to judge); NR7 or inside-day breakout (Crabel) 91 trades, -0.06R; fade of the
+move into the London PM fix 402 trades, -0.18R. All lose after costs; none has earned a Lab test. All four are scanned live, graded
+low. Each strategy may now carry its own trading hours (`Strategy.window`).
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

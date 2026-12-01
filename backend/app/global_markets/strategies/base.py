@@ -141,6 +141,7 @@ class Strategy:
     description: ClassVar[str]
     timeframe: ClassVar[str] = "5m"
     auto_scan: ClassVar[bool] = True       # False: research only, never scanned live (e.g. it needs data the live feeds lack)
+    window: ClassVar[Any] = None           # its own TradingWindow (entry hours and flat-by), or None for the usual one
     defaults: ClassVar[dict[str, Any]] = {}
     param_help: ClassVar[dict[str, str]] = {}
 
