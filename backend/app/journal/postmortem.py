@@ -57,6 +57,9 @@ SYSTEM = (
 )
 
 
+INDEX_UNDERLYINGS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "^NSEI", "^NSEBANK")
+
+
 def facts_for(trade: dict, signal: dict | None) -> dict:
     ctx = trade.get("entry_context") or {}
     entry_t = dt.datetime.fromisoformat(trade["entry_ts"]).astimezone(IST)
@@ -79,18 +82,21 @@ def facts_for(trade: dict, signal: dict | None) -> dict:
         f["risk_check_overridden"] = {"blocked_because": (ctx["override"] or {}).get("reasons", []),
                                       "your_note": (ctx["override"] or {}).get("note") or None}
     if ctx.get("kind") == "option":
+        under = ctx.get("underlying") or ctx.get("data_symbol") or "the underlying"
         f.update({
+            # say what the option is on: a stock option's underlying is not "the index"
+            "underlying": f"{under} (an index)" if under in INDEX_UNDERLYINGS else f"{under} (a stock, not an index)",
             "instrument": "option structure", "structure": ctx.get("template"), "expiry": ctx.get("expiry"),
             "legs": [f"{lg['side']} {lg['lots']} lot {lg['strike']:g} {lg['kind']} at {lg['price']}" for lg in ctx.get("legs", [])],
             "net_premium_per_unit": ctx.get("net_premium"), "planned_loss_rupees": (ctx.get("exits") or {}).get("planned_loss"),
             "stop_at_pnl_rupees": (ctx.get("exits") or {}).get("stop_pnl"), "target_at_pnl_rupees": (ctx.get("exits") or {}).get("target_pnl"),
-            "max_loss_at_expiry_rupees": ctx.get("max_loss"), "index_at_entry": ctx.get("spot_at_entry"),
-            "index_at_exit": ctx.get("spot_at_exit"), "prices_source": ctx.get("source"),
+            "max_loss_at_expiry_rupees": ctx.get("max_loss"), "underlying_price_at_entry": ctx.get("spot_at_entry"),
+            "underlying_price_at_exit": ctx.get("spot_at_exit"), "prices_source": ctx.get("source"),
             "worst_move_against_rupees": trade.get("mae"), "best_move_in_favour_rupees": trade.get("mfe"),
             "bid_ask_spread_cost_at_entry_rupees": ctx.get("spread_cost_entry"),
             "note_on_spreads": ("The position is valued at the price you could close it at (long legs at the bid, short "
                                 "legs at the ask), so crossing each leg's bid-ask spread on the way in and out costs money "
-                                "even if the index does not move; that is not the premium rising."),
+                                "even if the underlying does not move; that is not the premium rising."),
         })
         f.pop("stop", None), f.pop("target", None), f.pop("worst_move_against_R", None), f.pop("best_move_in_favour_R", None)
     if signal:
