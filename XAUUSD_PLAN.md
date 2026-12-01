@@ -188,6 +188,11 @@ trades); trades from 6 Feb 2025 decide it; a strategy as it is against not tradi
 verdict rules (`app/lab/verdict.py`, the NSE maths moved to a module with no NSE imports). An approved pass joins the scanner, graded
 on its held-back record. On 1 Dec 2026 none of the nine strategies has earned a test.
 
+**Limits from the user's ChatGPT plan (1 Dec 2026, `global_markets/risk.py`, migration 0012).** Weekly loss limit ($120), no
+entries 15 minutes either side of a high-level US release, none in the first 15 minutes after the reopen, 2 losses in a row and 3
+trades a day. Still open from that plan: sizing (0.25 % of Rs 50,000 is below one 0.01 lot on a normal stop), a spread filter
+(needs MT5's real spread), a volatility-spike filter, walk-forward testing and 8-12 weeks of demo forward testing.
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

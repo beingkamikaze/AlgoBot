@@ -172,6 +172,8 @@ def account_state(user_id: str, account: dict, now: dt.datetime | None = None) -
         working_value=round(sum(float(o["params"]["units"]) * float(o["params"]["limit"]) for o in entries), 2),
         entries_today=sum(1 for t in trades if t.get("trading_day") == day.isoformat()) + len(entries),
         realized_today=round(sum(float(t["net_pnl"] or 0) for t in today), 2),
+        realized_week=round(sum(float(t["net_pnl"] or 0) for t in closed if t.get("trading_day")
+                                and dt.date.fromisoformat(t["trading_day"]).isocalendar()[:2] == day.isocalendar()[:2]), 2),
         realized_month=round(sum(float(t["net_pnl"] or 0) for t in closed if (t.get("trading_day") or "").startswith(month)), 2),
         consecutive_losses=streak,
         kill_switch=bool(kill),
@@ -693,7 +695,8 @@ def overview(user_id: str) -> dict:
         now_px = PriceInfo(live_px.price, max(0.0, now.timestamp() - live_px.at), source)
     return {
         "account": {"currency": acct.get("currency", "USD"), "starting_capital": float(acct["starting_capital"]),
-                    "capital": st.capital, "realized_today": st.realized_today, "realized_month": st.realized_month,
+                    "capital": st.capital, "realized_today": st.realized_today, "realized_week": st.realized_week,
+                    "realized_month": st.realized_month,
                     "open_risk": round(st.open_risk, 2), "entries_today": st.entries_today,
                     "consecutive_losses": st.consecutive_losses, "kill_switch": st.kill_switch},
         "limits": lim.to_dict(),
@@ -750,6 +753,9 @@ def update_limits(user_id: str, values: dict) -> dict:
                 dt.time.fromisoformat(str(v)[:5])
             except ValueError:
                 raise PaperError(f"{k} must be a time like 08:00")
+        elif k in ("news_block_minutes", "reopen_quiet_minutes"):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 120:
+                raise PaperError(f"{k} must be 0 (off) to 120 minutes")
         elif isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
             raise PaperError(f"{k} must be a positive number")
     merged = Limits.from_row({**Limits().to_dict(), **db().select("global_limits", {"user_id": eq(user_id)})[0], **values})

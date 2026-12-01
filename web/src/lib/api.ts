@@ -220,6 +220,7 @@ export type GlobalLimits = {
   max_loss_per_trade: number; max_daily_loss: number; max_monthly_loss: number; max_trades_per_day: number;
   max_consecutive_losses: number; max_open_positions: number; max_position_value: number;
   entry_start_london: string; entry_end_new_york: string; flat_by_new_york: string;
+  max_weekly_loss?: number; news_block_minutes?: number; reopen_quiet_minutes?: number;
 };
 
 export type GlobalMonitorTrade = {
@@ -241,7 +242,7 @@ export type GlobalMonitorSummary = {
 };
 
 export type GlobalPaperOverview = {
-  account: { currency: string; starting_capital: number; capital: number; realized_today: number; realized_month: number;
+  account: { currency: string; starting_capital: number; capital: number; realized_today: number; realized_week?: number; realized_month: number;
     open_risk: number; entries_today: number; consecutive_losses: number; kill_switch: boolean };
   limits: GlobalLimits;
   window: { entry_start: string; entry_end: string; flat_by: string } | null;

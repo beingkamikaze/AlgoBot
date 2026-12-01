@@ -11,7 +11,8 @@ import datetime as dt
 import math
 from dataclasses import asdict, dataclass, field
 
-from app.global_markets.clock import IST, TradingWindow, day_window, market_status
+from app.global_markets import macro
+from app.global_markets.clock import IST, TradingWindow, day_window, market_status, session_bounds
 from app.global_markets.costs import CostModel
 from app.global_markets.instruments import GlobalInstrument
 
@@ -24,9 +25,12 @@ FAIR_FILL_PCT = 0.25           # a limit further than this from the last price i
 class Limits:
     max_loss_per_trade: float = 20.0
     max_daily_loss: float = 60.0
+    max_weekly_loss: float = 120.0           # the trading week (Monday to Friday trading days)
     max_monthly_loss: float = 300.0
-    max_trades_per_day: int = 5
-    max_consecutive_losses: int = 3
+    max_trades_per_day: int = 3
+    max_consecutive_losses: int = 2
+    news_block_minutes: int = 15             # no entries this long before or after a high-level US release (0 = off)
+    reopen_quiet_minutes: int = 15           # no entries this long after the 18:00 New York reopen (0 = off)
     max_open_positions: int = 1
     max_position_value: float = 10_000.0
     entry_start_london: dt.time = dt.time(8, 0)
@@ -45,11 +49,14 @@ class Limits:
         return cls(
             max_loss_per_trade=float(row.get("max_loss_per_trade") or d.max_loss_per_trade),
             max_daily_loss=float(row.get("max_daily_loss") or d.max_daily_loss),
+            max_weekly_loss=float(row.get("max_weekly_loss") or d.max_weekly_loss),
             max_monthly_loss=float(row.get("max_monthly_loss") or d.max_monthly_loss),
             max_trades_per_day=int(row.get("max_trades_per_day") or d.max_trades_per_day),
             max_consecutive_losses=int(row.get("max_consecutive_losses") or d.max_consecutive_losses),
             max_open_positions=int(row.get("max_open_positions") or d.max_open_positions),
             max_position_value=float(row.get("max_position_value") or d.max_position_value),
+            news_block_minutes=int(d.news_block_minutes if row.get("news_block_minutes") is None else row["news_block_minutes"]),
+            reopen_quiet_minutes=int(d.reopen_quiet_minutes if row.get("reopen_quiet_minutes") is None else row["reopen_quiet_minutes"]),
             entry_start_london=t(row.get("entry_start_london"), d.entry_start_london),
             entry_end_new_york=t(row.get("entry_end_new_york"), d.entry_end_new_york),
             flat_by_new_york=t(row.get("flat_by_new_york"), d.flat_by_new_york),
@@ -75,6 +82,7 @@ class AccountState:
     working_value: float = 0.0           # dollars in entry orders still working
     entries_today: int = 0
     realized_today: float = 0.0          # net, this trading day (it rolls at 17:00 New York)
+    realized_week: float = 0.0           # net, this trading week
     realized_month: float = 0.0
     consecutive_losses: int = 0          # losing trades in a row, this trading day
     kill_switch: bool = False
@@ -187,6 +195,20 @@ def check(o: OrderRequest, lim: Limits, st: AccountState, now: dt.datetime, pric
         elif not (w.entry_start <= m.now <= w.entry_end):
             block.append(f"outside your entry window {w.entry_start.astimezone(IST):%H:%M}–{w.entry_end.astimezone(IST):%H:%M} IST "
                          f"({lim.entry_start_london:%H:%M} London to {lim.entry_end_new_york:%H:%M} New York)")
+        if lim.reopen_quiet_minutes > 0:
+            opened = session_bounds(m.trading_day)
+            if opened and m.now < opened[0] + dt.timedelta(minutes=lim.reopen_quiet_minutes):
+                block.append(f"the first {lim.reopen_quiet_minutes} minutes after gold reopens (18:00 New York, "
+                             f"{opened[0].astimezone(IST):%H:%M} IST) have the widest spreads: no new entries until "
+                             f"{(opened[0] + dt.timedelta(minutes=lim.reopen_quiet_minutes)).astimezone(IST):%H:%M} IST")
+        if lim.news_block_minutes > 0:
+            span = dt.timedelta(minutes=lim.news_block_minutes)
+            for e in macro.between(now - span, now + span):
+                if e.level == "high":
+                    block.append(f"{e.name} at {e.at.astimezone(IST):%H:%M} IST is within {lim.news_block_minutes} minutes: "
+                                 f"no new entries from {lim.news_block_minutes} minutes before to {lim.news_block_minutes} after "
+                                 "a high-level release")
+                    break
     if st.kill_switch:
         block.append("the kill switch is on for this trading day")
 
@@ -221,6 +243,9 @@ def check(o: OrderRequest, lim: Limits, st: AccountState, now: dt.datetime, pric
     elif lost_today + st.open_risk + loss > lim.max_daily_loss + 0.005:
         block.append(f"today's loss {usd(lost_today)} + open risk {usd(st.open_risk)} + this trade {usd(loss)} "
                      f"would be over your daily limit {usd(lim.max_daily_loss)}")
+    if -st.realized_week >= lim.max_weekly_loss:
+        block.append(f"this week's loss {usd(-st.realized_week)} has reached your weekly limit {usd(lim.max_weekly_loss)}: "
+                     "no new entries until next week")
     if -st.realized_month >= lim.max_monthly_loss:
         block.append(f"this month's loss {usd(-st.realized_month)} has reached your monthly limit {usd(lim.max_monthly_loss)}")
     if st.entries_today >= lim.max_trades_per_day:

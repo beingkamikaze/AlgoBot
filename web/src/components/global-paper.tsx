@@ -64,10 +64,12 @@ function UsdPnl({ v, plain = false }: { v: number | null | undefined; plain?: bo
 }
 
 const LIMIT_LABEL: Record<string, string> = {
-  max_loss_per_trade: "Max loss per trade ($)", max_daily_loss: "Max daily loss ($)", max_monthly_loss: "Max monthly loss ($)",
+  max_loss_per_trade: "Max loss per trade ($)", max_daily_loss: "Max daily loss ($)", max_weekly_loss: "Max weekly loss ($)",
+  max_monthly_loss: "Max monthly loss ($)",
   max_trades_per_day: "Max trades per day", max_consecutive_losses: "Stop after losses in a row", max_open_positions: "Max open positions",
   max_position_value: "Max position value ($)", entry_start_london: "Entries from (London)", entry_end_new_york: "No entries after (New York)",
-  flat_by_new_york: "Flat by (New York)",
+  flat_by_new_york: "Flat by (New York)", news_block_minutes: "No entries around big US news (min, 0 = off)",
+  reopen_quiet_minutes: "No entries after the reopen (min, 0 = off)",
 };
 
 /** The confirm step: the exact order, the risk check's verdict, and the buttons. Nothing is placed before "Confirm". */
@@ -437,6 +439,7 @@ export function GlobalPaper() {
             {!a || !l ? <SkeletonRows rows={4} cols={1} /> : (
               <div className="space-y-3.5">
                 <Meter label="Daily loss + open risk" used={Math.max(0, -a.realized_today) + a.open_risk} limit={l.max_daily_loss} format={usd} />
+                {a.realized_week != null && l.max_weekly_loss != null && <Meter label="Weekly loss" used={Math.max(0, -a.realized_week)} limit={l.max_weekly_loss} format={usd} />}
                 <Meter label="Monthly loss" used={Math.max(0, -a.realized_month)} limit={l.max_monthly_loss} format={usd} />
                 <Meter label="Entries today" used={a.entries_today} limit={l.max_trades_per_day} />
                 <Meter label="Losses in a row" used={a.consecutive_losses} limit={l.max_consecutive_losses} />
