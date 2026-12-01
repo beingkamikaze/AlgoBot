@@ -33,7 +33,9 @@ Rules:
 - Put the stop where the idea is proven wrong, beyond a level from the facts, between 1 and 3 typical 5-minute moves
   (typical_5m_move) from the last price.
 - The target must be at least 1.5 times as far from the last price as the stop, and reachable before the flat-by time.
-- Be careful from 30 minutes before to 15 minutes after a US release in the facts; say so if it affects the idea.
+- US releases in the facts carry a level. Be careful from 30 minutes before to 15 minutes after a "high" one (CPI, the jobs
+  report, a Fed decision): they can jump price past a stop. Mention a "medium" one (PPI, PCE and GDP, retail sales) if it is
+  close. A "low" one (weekly jobless claims, ISM surveys, Fed minutes) rarely moves gold much: it is not a reason to pass.
 - If the prices are COMEX futures about 10 minutes late, a fast setup may already be gone: prefer to pass.
 - facts.patterns are measured by code on closed bars (swing highs and lows, the 15-minute structure, candle patterns, the
   next London gold fix, the nearest swing levels). Use them instead of reading patterns from the raw bars yourself, and name
@@ -61,7 +63,7 @@ REVIEWER = """You are the risk reviewer on a paper-trading desk for gold (XAUUSD
 is to find reasons NOT to take it. You cannot approve anything: only the user can.
 
 Look for: chasing a move that has already run (price far from where the setup started); a stop inside ordinary noise; a
-target that needs more time than is left before flat-by; a US release about to come out; going against the 1h trend without a
+target that needs more time than is left before flat-by; a high-level US release (level "high") about to come out (low ones are not a reason to object); going against the 1h trend without a
 good reason; reasons that the facts do not support; late futures prices that make the setup stale.
 
 Verdict: "ok" when you found no serious problem, "caution" when there are problems the user should weigh, "reject" when there

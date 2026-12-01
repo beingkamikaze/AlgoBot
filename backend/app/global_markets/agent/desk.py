@@ -169,12 +169,13 @@ def _market(symbol: str, source: str) -> dict:
     return {tf: feed.series(symbol, tf, source).bars for tf in ("1m", "5m", "15m", "1h")}
 
 
-IMPORTANT = ("rose through", "fell through", "a big 5-minute bar", "was just released", "session began", "first look of the trading day")
+IMPORTANT = ("rose through", "fell through", "a big 5-minute bar", "a high-level release", "session began", "first look of the trading day")
 
 
 def important(trigger: str) -> bool:
-    """A trigger worth a quick look: a key level crossed, a big bar, a release just out, a new session, the day's first look.
-    Headlines, trend changes and the hourly check are routine and wait for the longer cooldown."""
+    """A trigger worth a quick look: a key level crossed (Asian or yesterday's high, low or close), a big bar, a high-level release
+    just out, a new session, the day's first look. Headlines, trend changes, a new high or low for the day (it can happen bar after
+    bar in a trending market), low and medium releases and the hourly check are routine and wait for the longer cooldown."""
     return any(k in trigger for k in IMPORTANT)
 
 

@@ -124,7 +124,7 @@ def triggers(prev: dict | None, cur: dict, last_look: dt.datetime | None, now: d
     p, c = prev["price"]["last"], cur["price"]["last"]
     lv = cur.get("levels") or {}
     names = {"asia_high": "the Asian high", "asia_low": "the Asian low", "yesterday_high": "yesterday's high",
-             "yesterday_low": "yesterday's low"}
+             "yesterday_low": "yesterday's low", "yesterday_close": "yesterday's close"}
     for key, name in names.items():
         level = lv.get(key)
         if level is None or p is None or c is None:
@@ -133,6 +133,11 @@ def triggers(prev: dict | None, cur: dict, last_look: dt.datetime | None, now: d
             out.append(f"price rose through {name} ({level})")
         elif p >= level > c:
             out.append(f"price fell through {name} ({level})")
+    plv = prev.get("levels") or {}                        # today's range as it was at the last look: beyond it is a new high or low
+    if c is not None and plv.get("today_high") is not None and c > plv["today_high"]:
+        out.append(f"price made a new high for the day, above {plv['today_high']}")
+    if c is not None and plv.get("today_low") is not None and c < plv["today_low"]:
+        out.append(f"price made a new low for the day, below {plv['today_low']}")
     bars = cur.get("recent_5m_bars") or []
     atr = cur.get("typical_5m_move")
     if bars and atr and bars[-1] != (prev.get("recent_5m_bars") or [None])[-1]:
@@ -153,9 +158,11 @@ def triggers(prev: dict | None, cur: dict, last_look: dt.datetime | None, now: d
     fresh = [h["title"] for h in cur.get("headlines") or [] if h["title"] not in seen and matters(h)]
     if fresh:
         out.append(f"new headline: {fresh[0]}")
-    released = {e["name"] for e in cur.get("us_releases") or [] if -15 <= e.get("minutes_away", 99) <= 0}
-    released -= {e["name"] for e in prev.get("us_releases") or [] if -15 <= e.get("minutes_away", 99) <= 0}
-    out += [f"{name} was just released" for name in sorted(released)]
+    just = {e["name"]: e.get("level", "high") for e in cur.get("us_releases") or [] if -15 <= e.get("minutes_away", 99) <= 0}
+    for name in {e["name"] for e in prev.get("us_releases") or [] if -15 <= e.get("minutes_away", 99) <= 0}:
+        just.pop(name, None)
+    out += [(f"a high-level release: {name} was just released" if lvl == "high" else f"{name} was just released")
+            for name, lvl in sorted(just.items())]
     if not out and last_look and (now - last_look) >= dt.timedelta(minutes=HEARTBEAT_MINUTES):
         out.append(f"routine check: {HEARTBEAT_MINUTES} minutes since the last look")
     return out

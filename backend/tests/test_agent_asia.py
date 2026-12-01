@@ -132,6 +132,23 @@ def test_a_restart_carries_on_from_today_s_last_look_instead_of_a_new_first_look
 
 def test_important_triggers_get_a_quick_look_and_routine_ones_wait():
     assert desk.important("price fell through yesterday's low (3608.62)") and desk.important("a big 5-minute bar: 9.10 from high to low")
-    assert desk.important("US CPI (inflation) was just released") and desk.important("the london session began")
+    assert desk.important("a high-level release: US CPI (inflation) was just released") and desk.important("the london session began")
+    assert not desk.important("ISM manufacturing survey was just released")              # low level: routine
+    assert desk.important("price rose through yesterday's close (3627.49)")
+    assert not desk.important("price made a new low for the day, below 3588.6")         # can repeat bar after bar: routine
     assert not desk.important("new headline: Gold steadies") and not desk.important("the 15m trend changed from up to down")
     assert not desk.important("routine check: 60 minutes since the last look")
+
+
+def test_the_new_levels_trigger_a_look_and_releases_carry_their_level():
+    from app.global_markets.agent import snapshot
+    base = {"now": {"trading_day": "2026-12-01", "session": "new_york"}, "trend": {}, "headlines": [],
+            "levels": {"yesterday_close": 3627.49, "today_high": 3677.28, "today_low": 3588.6}}
+    prev = {**base, "price": {"last": 3626.0}, "us_releases": []}
+    cur = {**base, "price": {"last": 3629.0}, "us_releases": [{"name": "ISM manufacturing survey", "minutes_away": -2, "level": "low"},
+                                                             {"name": "US CPI (inflation)", "minutes_away": -1, "level": "high"}]}
+    why = snapshot.triggers(prev, cur, None, NOW)
+    assert "price rose through yesterday's close (3627.49)" in why
+    assert "ISM manufacturing survey was just released" in why and "a high-level release: US CPI (inflation) was just released" in why
+    low = {**base, "price": {"last": 3585.0}, "us_releases": []}
+    assert "price made a new low for the day, below 3588.6" in snapshot.triggers(prev, low, None, NOW)
