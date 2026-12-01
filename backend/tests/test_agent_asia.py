@@ -21,7 +21,7 @@ ASIA = dt.datetime(2026, 11, 3, 1, 0, tzinfo=UTC)          # 06:30 IST Tuesday: 
 
 def settings(asia=8, late=8):
     return SimpleNamespace(global_agent_enabled=True, llm_configured=True, global_agent_looks_per_day=16,
-                           global_agent_cooldown_minutes=15, global_agent_asia_looks=asia,
+                           global_agent_cooldown_minutes=30, global_agent_fast_cooldown_minutes=5, global_agent_asia_looks=asia,
                            global_agent_late_looks=late)
 
 
@@ -116,3 +116,22 @@ def test_pause_stops_automatic_looks_but_not_yours_and_more_adds_looks(fdb, monk
     assert desk.extra_looks(NOW + dt.timedelta(days=1)) == 0                               # extra looks are for today only
     with pytest.raises(desk.AgentError, match="unknown action"):
         desk.set_control("explode", NOW)
+
+
+def test_a_restart_carries_on_from_today_s_last_look_instead_of_a_new_first_look(fdb, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(desk, "get_settings", lambda: settings())
+    first = look(NOW, FakeModel())
+    for r in fdb.tables[desk.TABLE]:
+        r["created_at"] = NOW.isoformat()                                   # the fake database stamps the real clock
+    assert first is not None
+    desk.state.update(last_facts=None, last_look=None, restored=False)    # a restart: memory gone
+    model = FakeModel()
+    assert look(NOW + dt.timedelta(minutes=2), model) is None             # same day, nothing new: no look spent
+    assert model.calls == [] and desk.state["last_look"] == NOW
+
+
+def test_important_triggers_get_a_quick_look_and_routine_ones_wait():
+    assert desk.important("price fell through yesterday's low (3608.62)") and desk.important("a big 5-minute bar: 9.10 from high to low")
+    assert desk.important("US CPI (inflation) was just released") and desk.important("the london session began")
+    assert not desk.important("new headline: Gold steadies") and not desk.important("the 15m trend changed from up to down")
+    assert not desk.important("routine check: 60 minutes since the last look")

@@ -16,13 +16,19 @@ loaded() { launchctl print "$DOMAIN/com.tradingbot.$1" >/dev/null 2>&1; }
 
 start() {
   for s in "${SERVICES[@]}"; do
-    loaded "$s" || launchctl bootstrap "$DOMAIN" "$(plist "$s")"
+    for attempt in 1 2 3; do                       # launchd can still be unloading it: try again shortly
+      loaded "$s" && break
+      launchctl bootstrap "$DOMAIN" "$(plist "$s")" 2>/dev/null && break
+      sleep 2
+    done
+    loaded "$s" || echo "could not start $s: see $LOGS/$s.log" >&2
   done
 }
 
 stop() {
   for s in "${SERVICES[@]}"; do
-    loaded "$s" && launchctl bootout "$DOMAIN/com.tradingbot.$s" || true
+    loaded "$s" && launchctl bootout "$DOMAIN/com.tradingbot.$s" 2>/dev/null || true
+    for _ in $(seq 1 20); do loaded "$s" || break; sleep 0.5; done   # wait until it is really gone
   done
 }
 

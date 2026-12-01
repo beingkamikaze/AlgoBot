@@ -169,6 +169,28 @@ def _market(symbol: str, source: str) -> dict:
     return {tf: feed.series(symbol, tf, source).bars for tf in ("1m", "5m", "15m", "1h")}
 
 
+IMPORTANT = ("rose through", "fell through", "a big 5-minute bar", "was just released", "session began", "first look of the trading day")
+
+
+def important(trigger: str) -> bool:
+    """A trigger worth a quick look: a key level crossed, a big bar, a release just out, a new session, the day's first look.
+    Headlines, trend changes and the hourly check are routine and wait for the longer cooldown."""
+    return any(k in trigger for k in IMPORTANT)
+
+
+def _restore(now: dt.datetime) -> None:
+    """The last look of this trading day from the database (its facts and time), so a backend restart does not count as the
+    day's first look and spend a look on it."""
+    state["restored"] = True
+    try:
+        rows = db().select(TABLE, {"symbol": eq(SYMBOL), "created_at": f"gte.{_iso(_day_start(trading_day(now)))}"},
+                           order="created_at.desc", limit=1)
+    except Exception:  # noqa: BLE001 - no history: the next look is the day's first
+        return
+    if rows and rows[0].get("facts"):
+        state.update(last_facts=rows[0]["facts"], last_look=dt.datetime.fromisoformat(rows[0]["created_at"]))
+
+
 def _positioning() -> dict | None:
     try:
         return positioning.fresh()
@@ -230,14 +252,18 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             if force:
                 raise AgentError("there are no closed price bars to look at yet")
             return None
+        if state["last_facts"] is None and not state.get("restored"):
+            _restore(now)                     # after a restart: carry on from today's last look, not a fresh "first look"
         why = snapshot.triggers(state["last_facts"], facts, state["last_look"], now)
         if force:
             why = ["you asked the agent to look now"] + why
         if not why:
             state.update(status="watching: nothing new since the last look")
             return None
-        if not force and state["last_look"] and now - state["last_look"] < dt.timedelta(minutes=s.global_agent_cooldown_minutes):
-            state.update(status=f"watching: cooling down (one look every {s.global_agent_cooldown_minutes} minutes)")
+        wait = s.global_agent_fast_cooldown_minutes if any(important(w) for w in why) else s.global_agent_cooldown_minutes
+        if not force and state["last_look"] and now - state["last_look"] < dt.timedelta(minutes=wait):
+            kind = "an important trigger" if wait == s.global_agent_fast_cooldown_minutes else "routine triggers"
+            state.update(status=f"watching: cooling down ({kind}: one look every {wait} minutes)")
             return None
         used = looks_today(now)
         state["error"] = None                 # the database answered: an earlier failure (e.g. a dropped connection) is over
