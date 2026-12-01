@@ -193,6 +193,13 @@ entries 15 minutes either side of a high-level US release, none in the first 15 
 trades a day. Still open from that plan: sizing (0.25 % of Rs 50,000 is below one 0.01 lot on a normal stop), a spread filter
 (needs MT5's real spread), a volatility-spike filter, walk-forward testing and 8-12 weeks of demo forward testing.
 
+**Exit on "thesis broken" vs hold (1 Dec 2026, research only, `global_markets/thesis_exit.py`).** The monitor's own rule, fixed
+before the run: out at the next minute's open after the first closed 5-minute bar back on the wrong side of the broken level while
+the trade is losing. Research days, same trades both ways: New York open range -0.070R holding against -0.114R exiting (it fired on
+644 of 996 trades: 449 would have hit the stop anyway, saving about 0.5R each, but 78 would have hit the 2R target and 117 the time
+exit, giving up about 1.4R each); Asian breakout -0.296R against -0.244R (a little better, still losing); failed break -0.071R
+against -0.103R. A thesis break is common and many trades recover: exiting on it does not help in general.
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a
