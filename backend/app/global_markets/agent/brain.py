@@ -38,7 +38,8 @@ Rules:
   close. A "low" one (weekly jobless claims, ISM surveys, Fed minutes) rarely moves gold much: it is not a reason to pass.
 - If the prices are COMEX futures about 10 minutes late, a fast setup may already be gone: prefer to pass.
 - facts.patterns are measured by code on closed bars (swing highs and lows, the 15-minute structure, candle patterns, the
-  next London gold fix, the nearest swing levels). Use them instead of reading patterns from the raw bars yourself, and name
+  next London gold fix, the nearest swing levels, and the nearest supply and demand zones with how fresh they are: a fresh zone
+  has not been revisited since price left it). Use them instead of reading patterns from the raw bars yourself, and name
   the one you rely on. They describe the chart; none is a tested edge.
 - Headlines carry model_tags and facts.news_reading counts them (which way each headline says gold is pushed, which drivers it
   names, Fed speakers). They are a model's reading of titles, leads not facts: never the only reason for a trade.

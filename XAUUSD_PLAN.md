@@ -207,6 +207,12 @@ trades, -0.14R (about flat in dollars; too few trades to judge); NR7 or inside-d
 move into the London PM fix 402 trades, -0.18R. All lose after costs; none has earned a Lab test. All four are scanned live, graded
 low. Each strategy may now carry its own trading hours (`Strategy.window`).
 
+**Supply and demand zones (1 Dec 2026, `global_markets/patterns.py`).** Measured by code on closed 15-minute bars over about two days:
+a base of 1 to 3 indecision candles (body at most half the range) left by a strong candle (range 1.5 ATR or more, body 60 % or more)
+closing beyond it; demand if it left up, supply if down; touches counted, dropped once a bar closes through it. The first draft (base
+bars under 0.5 ATR) found no zones on gold, so the common candle-body definition replaced it. The agent gets the nearest zones as
+facts and the monitor shows them; they are a description of the chart, not a tested rule.
+
 **Opening drive at the 18:00 New York reopen (30 Nov 2026, research only, `global_markets/asia_open.py`).** Asked after a $45 rally in
 the first half hour of Monday 30 Nov. Research days only (918 sessions with a clean open, 182 Mondays, Jul 2021 to 5 Feb 2025), real
 bid and ask, $0.10 slippage, sized to $20 at the stop. A grid of 16 settings fixed before the first run: first 30 or 60 minutes, a

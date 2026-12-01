@@ -56,3 +56,35 @@ def test_the_agent_gets_patterns_from_closed_bars_only():
     last = b["5m"][-1]
     forming["5m"] = b["5m"] + [Bar(last.t + 300, last.c, last.c + 50, last.c - 50, last.c, 0, False)]
     assert snapshot.build(NOW, forming, source="spot", headlines=[])["patterns"] == p    # a forming bar changes nothing
+
+
+def _bar(i, o, h, lo, c):
+    return Bar(1_800_000_000 + i * 900, o, h, lo, c, 0, True)
+
+
+def _quiet(n, start=0, at=100.0):
+    # decisive bars (body 1.6 of a 2.0 range, alternating), so only the base we add counts as indecision; ATR about 2
+    return [_bar(start + i, at - 0.8 if i % 2 else at + 0.8, at + 1.0, at - 1.0, at + 0.8 if i % 2 else at - 0.8) for i in range(n)]
+
+
+def test_a_base_left_by_a_strong_candle_is_a_zone_until_price_closes_through_it():
+    bars = _quiet(20)
+    bars += [_bar(20, 100.0, 100.8, 99.6, 100.1),                    # indecision: body 0.1 of a 1.2 range
+             _bar(21, 100.1, 106.5, 100.0, 106.3)]                    # strong candle up: range 6.5, body 6.2
+    bars += _quiet(5, start=22, at=107.0)
+    (z,) = pt.zones(bars)
+    assert (z["kind"], z["top"], z["bottom"], z["touches"]) == ("demand", 100.8, 99.6, 0)
+    near = pt.nearest_zones(bars, 107.0, 2.0)
+    assert near["demand_zone_below"]["freshness"] == "fresh (untouched)" and near["demand_zone_below"]["typical_moves_away"] == 3.1
+    back = bars + [_bar(27, 106.0, 106.2, 100.5, 101.0)]             # comes back into the zone: tested once
+    assert pt.zones(back)[0]["touches"] == 1
+    broken = back + [_bar(28, 101.0, 101.2, 98.5, 99.0)]             # closes below its bottom: the zone failed
+    assert pt.zones(broken) == []
+
+
+def test_a_strong_candle_down_makes_a_supply_zone_and_weak_candles_make_none():
+    bars = _quiet(20) + [_bar(20, 100.0, 100.6, 99.4, 99.9), _bar(21, 99.9, 100.0, 93.5, 93.7)] + _quiet(3, start=22, at=93.0)
+    (z,) = pt.zones(bars)
+    assert z["kind"] == "supply" and pt.nearest_zones(bars, 93.0, None)["supply_zone_above"]["bottom"] == 99.4
+    weak = _quiet(20) + [_bar(20, 100.0, 100.6, 99.4, 99.9), _bar(21, 99.9, 103.0, 97.0, 100.5)] + _quiet(3, start=22)
+    assert pt.zones(weak) == []                                       # a big range but a small body is not a departure

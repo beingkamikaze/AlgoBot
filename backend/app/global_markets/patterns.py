@@ -10,7 +10,9 @@ use these facts. None of these patterns is a tested edge: they describe the char
     opposite colour), pin bar (one wick at least twice the body and two thirds of the range), doji (body under a tenth of the
     range);
   - the London gold fix (LBMA auctions at 10:30 and 15:00 London): big orders often meet there, so minutes to the next one;
-  - the nearest swing high above and swing low below the price, in typical 5-minute moves.
+  - the nearest swing high above and swing low below the price, in typical 5-minute moves;
+  - supply and demand zones (`zones`): a base of 1 to 3 indecision 15-minute candles that price left with one strong candle; the nearest
+    live demand zone below and supply zone above, how fresh they are and how far away (added 1 Dec 2026).
 """
 
 from __future__ import annotations
@@ -84,6 +86,82 @@ def next_fix(now: dt.datetime) -> dict:
     return {}
 
 
+ZONE_BASE_BODY = 0.5           # a base bar is an indecision candle: its body is at most half its range
+ZONE_DEPART_ATR = 1.5          # the departure bar's range is at least this many 15-minute ATRs ...
+ZONE_DEPART_BODY = 0.6         # ... and it is a strong candle: its body is at least 60 % of its range
+ZONE_MAX_BASE = 3              # bars in a base
+ZONE_LOOKBACK = 192            # 15-minute bars searched: about two trading days
+
+
+def _atr15(bars: list[Bar], n: int = 14) -> list[float | None]:
+    out: list[float | None] = [None] * len(bars)
+    trs = []
+    for i, b in enumerate(bars):
+        prev = bars[i - 1].c if i else b.c
+        trs.append(max(b.h - b.l, abs(b.h - prev), abs(b.l - prev)))
+        if i >= n:
+            out[i] = sum(trs[i - n + 1:i + 1]) / n
+    return out
+
+
+def zones(bars: list[Bar]) -> list[dict]:
+    """Supply and demand zones from closed 15-minute bars, by the common textbook definition: a base of 1 to 3 indecision candles
+    (body at most half the bar's range) followed by a strong candle (range at least 1.5 ATR, body at least 60 % of it) that
+    closes beyond the base. (A first version asked for base bars under 0.5 ATR; on gold's 15-minute bars that found none.) Leaving up makes a demand zone, leaving down a supply zone. Each zone
+    counts the later bars that came back into it (0 = fresh) and is dropped once a bar closes through its far side."""
+    bars = bars[-ZONE_LOOKBACK:]
+    atr = _atr15(bars)
+    out: list[dict] = []
+    for d in range(1, len(bars)):
+        a = atr[d - 1]
+        dep = bars[d]
+        rng = dep.h - dep.l
+        if a is None or rng < ZONE_DEPART_ATR * a or abs(dep.c - dep.o) < ZONE_DEPART_BODY * rng:
+            continue
+        k = d - 1
+        while k >= 0 and d - k <= ZONE_MAX_BASE and bars[k].h > bars[k].l \
+                and abs(bars[k].c - bars[k].o) <= ZONE_BASE_BODY * (bars[k].h - bars[k].l):
+            k -= 1
+        base = bars[k + 1:d]
+        if not base:
+            continue
+        top, bottom = max(b.h for b in base), min(b.l for b in base)
+        if dep.c > top:
+            kind = "demand"
+        elif dep.c < bottom:
+            kind = "supply"
+        else:
+            continue
+        touches, broken = 0, False
+        for b in bars[d + 1:]:
+            if (kind == "demand" and b.c < bottom) or (kind == "supply" and b.c > top):
+                broken = True
+                break
+            if b.l <= top and b.h >= bottom:
+                touches += 1
+        if not broken:
+            out.append({"kind": kind, "top": round(top, 2), "bottom": round(bottom, 2), "formed_t": base[0].t, "touches": touches})
+    return out
+
+
+def nearest_zones(bars: list[Bar], price: float, atr5: float | None) -> dict:
+    """The nearest live demand zone below the price and supply zone above it."""
+    zs = zones(bars)
+    stamp = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).astimezone(IST).strftime("%d %b %H:%M IST")  # noqa: E731
+    out: dict = {}
+    below = [z for z in zs if z["kind"] == "demand" and z["top"] < price]
+    above = [z for z in zs if z["kind"] == "supply" and z["bottom"] > price]
+    for key, pick, edge in (("demand_zone_below", max(below, key=lambda z: z["top"], default=None), "top"),
+                            ("supply_zone_above", min(above, key=lambda z: z["bottom"], default=None), "bottom")):
+        if pick is None:
+            continue
+        dist = abs(pick[edge] - price)
+        out[key] = {"top": pick["top"], "bottom": pick["bottom"], "formed": stamp(pick["formed_t"]),
+                    "freshness": "fresh (untouched)" if pick["touches"] == 0 else f"tested {pick['touches']} time(s)",
+                    "distance": round(dist, 2), **({"typical_moves_away": round(dist / atr5, 1)} if atr5 else {})}
+    return out
+
+
 def measure(m5: list[Bar], m15: list[Bar], now: dt.datetime, typical_5m_move: float | None) -> dict:
     """The patterns fact block, from closed bars only."""
     done5 = [b for b in m5 if b.complete and b.t + 300 <= now.timestamp()]
@@ -102,6 +180,7 @@ def measure(m5: list[Bar], m15: list[Bar], now: dt.datetime, typical_5m_move: fl
             out["nearest_swing_high_above"] = _level(min(above), price, typical_5m_move)
         if below:
             out["nearest_swing_low_below"] = _level(max(below), price, typical_5m_move)
+        out.update(nearest_zones(done15, price, typical_5m_move))
     for tf, bars in (("5m", done5), ("15m", done15)):
         if len(bars) >= 2:
             names = candle(bars[-2], bars[-1])

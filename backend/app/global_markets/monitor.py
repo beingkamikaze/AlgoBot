@@ -32,7 +32,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from app.db import db, eq
-from app.global_markets import macro, signals
+from app.global_markets import macro, patterns, signals
 from app.global_markets.agent import snapshot
 from app.global_markets.clock import IST, NEW_YORK, day_window, market_status
 from app.global_markets.data import feed
@@ -193,6 +193,11 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
         checks.append({"key": "stop", "name": "Away from the stop", "ok": ok, "severity": "high",
                        "detail": f"{r_now:+.2f}R now" + ("" if ok else f": within {gap:.2f}R of the stop at {s.stop:,.2f}")})
     sr = key_levels(lv, price)
+    z = patterns.nearest_zones([b for b in m15 if b.complete and b.t + 900 <= now.timestamp()], price, None)
+    if "demand_zone_below" in z:
+        sr.append({"price": z["demand_zone_below"]["top"], "label": f"demand zone ({z['demand_zone_below']['freshness']})", "kind": "support"})
+    if "supply_zone_above" in z:
+        sr.append({"price": z["supply_zone_above"]["bottom"], "label": f"supply zone ({z['supply_zone_above']['freshness']})", "kind": "resistance"})
     if s.target is not None:
         # today's own high or low is where price is making the move, not a barrier set before it: only established levels
         fixed = [x for x in sr if x["label"] not in ("today's high", "today's low")]
