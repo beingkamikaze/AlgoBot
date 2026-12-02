@@ -245,6 +245,20 @@ def test_stop_during_a_busy_wait_marks_nothing_done(tmp_path, monkeypatch):
     assert store.manifest("XAUUSD", tmp_path) == {}
 
 
+def test_a_new_day_goes_before_older_history_even_mid_run(tmp_path, monkeypatch):
+    fast(monkeypatch)
+    asked, clock = [], {"today": dt.date(2026, 11, 5)}
+    def fetch(symbol, day):
+        asked.append(day)
+        if len(asked) == 2:
+            clock["today"] = dt.date(2026, 11, 7)          # midnight passes while old history is downloading
+        return columns(day)
+    monkeypatch.setattr(backfill.dt, "datetime", type("D", (dt.datetime,), {"now": classmethod(
+        lambda cls, tz=None: dt.datetime.combine(clock["today"], dt.time(1), tz))}))
+    backfill.run("XAUUSD", dt.date(2026, 10, 26), threading.Event(), fetch, max_days=3, root=tmp_path)
+    assert asked[:2] == [dt.date(2026, 11, 4), dt.date(2026, 11, 3)] and asked[2] == dt.date(2026, 11, 6)
+
+
 def test_bad_file_is_recorded_and_the_run_goes_on(tmp_path, monkeypatch):
     fast(monkeypatch)
     def fetch(symbol, day):

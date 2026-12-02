@@ -70,7 +70,7 @@ def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, he
     status = market_status(now)
     w = day_window(status.trading_day, window or TradingWindow())
     price = last.c
-    lv = signals.levels(m1, now) if m1 else {}
+    lv = signals.levels(m1, now, bars_by_tf.get("5m")) if m1 else {}
     atr5 = signals.atr_5m(m1) if m1 else None
     frames = {tf: trend(bars_by_tf.get(tf, [])) for tf in TIMEFRAMES}
     if atr5 is None and frames.get("5m"):

@@ -263,6 +263,12 @@ async def trade_notes(trade_id: str, body: Notes, user: User = Depends(current_u
         raise _journal_error(e)
 
 
+@router.get("/journal/patterns")
+async def journal_patterns(user: User = Depends(current_user)) -> dict:
+    """Mistake tags counted across every closed gold trade's post-mortem."""
+    return await _paper(journal.patterns, user.id)
+
+
 @router.get("/reviews")
 async def global_reviews(user: User = Depends(current_user)) -> dict:
     return {"reviews": await _paper(journal.reviews, user.id)}

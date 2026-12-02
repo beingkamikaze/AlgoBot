@@ -16,6 +16,9 @@ Sources, checked 10 Nov 2026 (CPI, jobs, FOMC) and 30 Nov 2026 (the rest):
   - ISM manufacturing (10:00 New York, first business day of the month) and services (third business day): ISM's usual rule.
     ISM's own calendar needs a sign-in, so these dates are NOT checked against it and can be a day off.
   - FOMC minutes: three weeks after each decision, 14:00 New York (the Fed's standing practice).
+  - ADP National Employment Report (private payrolls, monthly) and ADP's weekly "NER Pulse": the Calendar on
+    https://adpemploymentreport.com/ (read 2 Dec 2026; the page lists dates only). 08:15 New York is ADP's long-standing release
+    time, not stated on that page; gold's $15 five-minute bar at 08:15 New York on 2 Dec 2026, the November report's day, fits it.
 Fed speeches have no fixed schedule and are not listed. Add the next year's dates when the agencies publish them;
 `coverage_ends()` says when the lists run out.
 
@@ -41,6 +44,14 @@ _PPI = ["2026-11-13", "2026-12-15", "2027-01-14", "2027-02-12", "2027-03-12", "2
         "2027-07-15", "2027-08-10", "2027-09-10", "2027-10-15", "2027-11-12", "2027-12-15"]
 _BEA = ["2026-11-25", "2026-12-23", "2027-01-28", "2027-02-25", "2027-03-31", "2027-04-29", "2027-05-27", "2027-06-25",
         "2027-07-29", "2027-08-25", "2027-09-30", "2027-10-28", "2027-11-24", "2027-12-22"]
+_ADP = ["2026-12-02", "2027-01-06", "2027-02-03", "2027-03-03", "2027-03-31", "2027-05-05", "2027-06-03", "2027-06-30",
+        "2027-08-04", "2027-09-01", "2027-10-06", "2027-11-03", "2027-12-01"]
+_ADP_PULSE = ["2026-12-08", "2026-12-15", "2026-12-22", "2027-01-12", "2027-01-19", "2027-01-26", "2027-02-09", "2027-02-16",
+              "2027-02-23", "2027-03-09", "2027-03-16", "2027-03-23", "2027-04-06", "2027-04-13", "2027-04-20", "2027-04-27",
+              "2027-05-11", "2027-05-18", "2027-05-25", "2027-06-08", "2027-06-15", "2027-06-22", "2027-07-07", "2027-07-13",
+              "2027-07-20", "2027-07-27", "2027-08-10", "2027-08-17", "2027-08-24", "2027-09-08", "2027-09-14", "2027-09-21",
+              "2027-09-28", "2027-10-12", "2027-10-19", "2027-10-26", "2027-11-09", "2027-11-16", "2027-11-23", "2027-12-07",
+              "2027-12-14", "2027-12-21"]
 _RETAIL = ["2026-11-17", "2026-12-16", "2027-01-15", "2027-02-17", "2027-03-16", "2027-04-16", "2027-05-14", "2027-06-16",
            "2027-07-16", "2027-08-16", "2027-09-16", "2027-10-15", "2027-11-16", "2027-12-15"]
 # the second (decision) day of each meeting
@@ -132,12 +143,16 @@ EVENTS: list[Event] = sorted(
        for d in _RETAIL]
     + [Event("Fed minutes (FOMC)", _at((dt.date.fromisoformat(d) + dt.timedelta(days=21)).isoformat(), 14, 0),
              "the minutes of the last Fed meeting; sometimes moves gold", "low") for d in _FOMC]
+    + [Event("ADP private payrolls (monthly)", _at(d, 8, 15), "ADP's monthly count of private jobs, usually two days before the "
+             "official jobs report; it can move gold sharply when it surprises", "medium") for d in _ADP]
+    + [Event("ADP weekly jobs estimate (NER Pulse)", _at(d, 8, 15), "ADP's weekly preliminary private-jobs estimate; usually a "
+             "small move", "low") for d in _ADP_PULSE]
     + _claims() + _ism(),
     key=lambda e: e.at)
 
 
 def coverage_ends() -> dt.date:
-    return min(min(dt.date.fromisoformat(x[-1]) for x in (_CPI, _JOBS, _PPI, _BEA, _RETAIL)), RULE_END)
+    return min(min(dt.date.fromisoformat(x[-1]) for x in (_CPI, _JOBS, _PPI, _BEA, _RETAIL, _ADP, _ADP_PULSE)), RULE_END)
 
 
 def between(start: dt.datetime, end: dt.datetime) -> list[Event]:

@@ -3,7 +3,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { Fragment, useCallback, useEffect, useState } from "react";
 
-import { GlobalReviews, MarketNotes, TradeJournalView, WhyCard } from "@/components/global-journal";
+import { GlobalReviews, MarketNotes, PostmortemPatterns, TradeJournalView, WhyCard } from "@/components/global-journal";
 import { useFeedback } from "@/components/ui/feedback";
 import { IconCheck, IconPower, IconShield, IconWallet, IconX } from "@/components/ui/icons";
 import {
@@ -370,6 +370,8 @@ export function GlobalPaper() {
           </Panel>
 
           <GlobalReviews />
+
+          <PostmortemPatterns refreshKey={data?.trades.length} />
 
           {recentOrders.length > 0 && (
             <Panel title="Recent orders" flush>

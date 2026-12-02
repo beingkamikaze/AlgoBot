@@ -45,4 +45,4 @@ def test_low_releases_warn_only_when_close_not_for_the_whole_trade():
 
 
 def test_the_calendar_says_when_it_runs_out():
-    assert macro.coverage_ends() == dt.date(2027, 12, 3)
+    assert macro.coverage_ends() == dt.date(2027, 12, 1)          # ADP's last listed monthly report

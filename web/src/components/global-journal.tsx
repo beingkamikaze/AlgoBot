@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useFeedback } from "@/components/ui/feedback";
-import { Badge, Empty, Notice, Panel, SkeletonRows } from "@/components/ui/kit";
+import { Badge, Empty, Notice, Panel, RValue, SkeletonRows, TableWrap } from "@/components/ui/kit";
 import {
   api, type GlobalCard, type GlobalJournal, type GlobalMacro, type GlobalNews, type GlobalReview, type GlobalTrade,
 } from "@/lib/api";
@@ -234,6 +234,75 @@ export function GlobalReviews() {
             </li>
           ))}
         </ul>
+      )}
+    </Panel>
+  );
+}
+
+type PatternSummary = { trades: number; net_dollars: number; avg_r: number | null; win_rate: number | null };
+type Pattern = PatternSummary & { tag: string; share: number; others: PatternSummary; last_seen: string; enough: boolean };
+type Patterns = { closed_trades: number; with_postmortem: number; no_mistake: PatternSummary; patterns: Pattern[]; enough_trades: number };
+
+const UsdNet = ({ v }: { v: number }) => <span className={`num ${v > 0 ? "text-up" : v < 0 ? "text-down" : "text-muted"}`}>{v > 0 ? "+" : ""}{usd(v)}</span>;
+const pct = (x: number | null) => (x == null ? "–" : `${Math.round(x * 100)}%`);
+
+/** Mistake tags counted across every closed gold trade's post-mortem. Counted by code; nothing here changes a rule. */
+export function PostmortemPatterns({ refreshKey }: { refreshKey?: number }) {
+  const [p, setP] = useState<Patterns | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api<Patterns>("/global/journal/patterns")
+      .then((r) => { if (live) { setP(r); setError(null); } })
+      .catch((e) => { if (live) setError((e as Error).message); });
+    return () => { live = false; };
+  }, [refreshKey]);
+
+  return (
+    <Panel title="Patterns in your post-mortems" actions={p && <span className="text-xs text-muted">{p.with_postmortem} of {p.closed_trades} closed trades have one</span>} flush>
+      {error && <p className="px-4 py-3 text-xs text-down">{error}</p>}
+      {!p ? !error && <div className="p-4"><SkeletonRows rows={3} /></div> : !p.patterns.length ? (
+        <Empty title={p.with_postmortem ? "No mistakes tagged yet" : "No post-mortems yet"}>Each closed trade gets a post-mortem with mistake tags; this counts how often each one comes up.</Empty>
+      ) : (
+        <>
+          <TableWrap>
+            <table className="dtable">
+              <thead>
+                <tr><th>Mistake</th><th className="r">Trades</th><th className="r">Share</th><th className="r">Net</th><th className="r">Won</th>
+                  <th className="r">Avg R</th><th className="r" title="Trades with a post-mortem that do not carry this tag">Avg R without it</th><th>Last seen</th></tr>
+              </thead>
+              <tbody>
+                {p.patterns.map((x) => (
+                  <tr key={x.tag}>
+                    <td className="text-fg">{x.tag}{!x.enough && <span className="ml-2 text-xs text-subtle" title={`Under ${p.enough_trades} trades: too few to act on`}>(few)</span>}</td>
+                    <td className="r num">{x.trades}</td>
+                    <td className="r num text-muted">{pct(x.share)}</td>
+                    <td className="r"><UsdNet v={x.net_dollars} /></td>
+                    <td className="r num text-muted">{pct(x.win_rate)}</td>
+                    <td className="r"><RValue v={x.avg_r} /></td>
+                    <td className="r"><RValue v={x.others.avg_r} /></td>
+                    <td className="text-muted">{x.last_seen}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className="text-muted">no mistake</td>
+                  <td className="r num">{p.no_mistake.trades}</td>
+                  <td className="r num text-muted">{p.with_postmortem ? pct(p.no_mistake.trades / p.with_postmortem) : "–"}</td>
+                  <td className="r"><UsdNet v={p.no_mistake.net_dollars} /></td>
+                  <td className="r num text-muted">{pct(p.no_mistake.win_rate)}</td>
+                  <td className="r"><RValue v={p.no_mistake.avg_r} /></td>
+                  <td /><td />
+                </tr>
+              </tbody>
+            </table>
+          </TableWrap>
+          <p className="px-4 py-3 text-xs text-subtle">
+            A trade can carry more than one tag. Counted by code from the post-mortems&apos; tags, paper and MT5 demo together. Nothing here
+            changes a rule or reaches the agent: under {p.enough_trades} trades a pattern is mostly luck, and one worth acting on is tested
+            properly first. You decide.
+          </p>
+        </>
       )}
     </Panel>
   );

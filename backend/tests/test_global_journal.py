@@ -25,7 +25,7 @@ def test_releases_come_from_the_official_schedules_in_new_york_time():
     assert jobs.at.astimezone(UTC) == dt.datetime(2027, 6, 4, 12, 30, tzinfo=UTC)           # daylight saving
     fed = [e for e in macro.EVENTS if e.name.startswith("Fed") and e.at.date() == dt.date(2026, 12, 9)][0]
     assert fed.at.astimezone(UTC) == dt.datetime(2026, 12, 9, 19, 0, tzinfo=UTC)
-    assert macro.coverage_ends() == dt.date(2027, 12, 3)
+    assert macro.coverage_ends() == dt.date(2027, 12, 1)          # ADP's last listed monthly report
 
 
 def test_ticket_warnings_around_a_release():
@@ -70,7 +70,7 @@ def test_headlines_keep_gold_news_only_newest_first_and_never_raise():
 def _day_bars() -> list[Bar]:
     """Mon 2 Nov (trading day starts Sun 23:00 UTC) and Tue 3 Nov, New York on standard time (London 08:00 = 08:00 UTC)."""
     out = []
-    t = dt.datetime(2026, 11, 2, 0, 0, tzinfo=UTC)               # Monday's Asian hours
+    t = dt.datetime(2026, 11, 1, 23, 0, tzinfo=UTC)              # Monday's trading day opens Sunday 18:00 New York
     while t < dt.datetime(2026, 11, 2, 21, 0, tzinfo=UTC):
         p = 3990.0 if t.hour < 8 else 4000.0
         out.append(Bar(int(t.timestamp()), p, p + 1, p - 1, p, 0, True))
@@ -81,6 +81,17 @@ def _day_bars() -> list[Bar]:
         out.append(Bar(int(t.timestamp()), p, p + 2, p - 2, p, 0, True))
         t += dt.timedelta(minutes=1)
     return out
+
+
+def test_yesterday_comes_from_the_longer_history_and_a_cut_off_day_is_left_out():
+    now = dt.datetime(2026, 11, 3, 14, 0, tzinfo=UTC)
+    full = _day_bars()
+    cut = [b for b in full if b.t >= dt.datetime(2026, 11, 2, 12, 0, tzinfo=UTC).timestamp()]   # 1m reaching back a day
+    lv = signals.levels(cut, now)
+    assert "yesterday_high" not in lv and lv["today_high"] == 4014.0      # nothing rather than the end of yesterday only
+    five = [Bar(b.t, b.o, b.h + 3, b.l, b.c, 0, True) for b in full if b.t % 300 == 0]
+    lv = signals.levels(cut, now, five)
+    assert (lv["yesterday_low"], lv["yesterday_high"]) == (3989.0, 4004.0)
 
 
 def test_card_says_why_with_levels_typical_move_events_and_low_confidence():
@@ -198,3 +209,35 @@ def test_reviews_count_by_trading_day_and_session(world):
     assert r["body"]["headline"].startswith("1 trades") and r["model"] is None
     empty = journal.review("u1", "weekly", dt.date(2026, 11, 20))
     assert empty["stats"]["trades"] == 0 and empty["body"]["headline"].startswith("No gold trades")
+
+
+def test_patterns_count_tags_across_closed_trades_and_compare_with_the_rest(monkeypatch):
+    fdb = FakeDB()
+    monkeypatch.setattr(journal, "db", lambda: fdb)
+    rows = [("a", -1.0, -10.0, ["stop too tight for normal noise"]),
+            ("b", -1.0, -10.0, ["stop too tight for normal noise", "entered late (price had moved past the plan)"]),
+            ("c", 2.0, 20.0, ["no mistake"]),
+            ("d", 1.0, 10.0, None)]                       # no post-mortem: not counted
+    for i, (tid, r, net, tags) in enumerate(rows):
+        fdb.insert("global_trades", {"id": tid, "user_id": "u", "entry_ts": f"2026-12-0{i + 1}T10:00:00+00:00",
+                                     "exit_ts": f"2026-12-0{i + 1}T11:00:00+00:00", "trading_day": f"2026-12-0{i + 1}",
+                                     "r_multiple": r, "net_pnl": net})
+        if tags:
+            fdb.insert("global_trade_journal", {"trade_id": tid, "user_id": "u", "mistake_tags": tags})
+    fdb.insert("global_trades", {"id": "open", "user_id": "u", "entry_ts": "2026-12-05T10:00:00+00:00", "exit_ts": None})
+    fdb.insert("global_trades", {"id": "x", "user_id": "other", "entry_ts": "2026-12-01T10:00:00+00:00",
+                                 "exit_ts": "2026-12-01T11:00:00+00:00", "r_multiple": 5, "net_pnl": 50})
+    p = journal.patterns("u")
+    assert (p["closed_trades"], p["with_postmortem"]) == (4, 3)
+    tight, late = p["patterns"]
+    assert tight["tag"] == "stop too tight for normal noise" and tight["trades"] == 2 and tight["avg_r"] == -1.0
+    assert tight["others"] == {"trades": 1, "net_dollars": 20.0, "avg_r": 2.0, "win_rate": 1.0}
+    assert tight["share"] == 0.67 and tight["last_seen"] == "2026-12-02" and tight["enough"] is False
+    assert late["trades"] == 1 and late["others"]["trades"] == 2
+    assert p["no_mistake"]["trades"] == 1
+
+
+def test_adp_reports_are_on_the_calendar_at_0815_new_york():
+    evs = macro.between(dt.datetime(2026, 12, 2, tzinfo=UTC), dt.datetime(2026, 12, 9, tzinfo=UTC))
+    adp = [e for e in evs if e.name.startswith("ADP")]
+    assert [(e.at.astimezone(macro.NEW_YORK).strftime("%a %H:%M"), e.level) for e in adp] == [("Wed 08:15", "medium"), ("Tue 08:15", "low")]

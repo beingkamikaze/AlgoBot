@@ -45,15 +45,33 @@ def atr_5m(bars: list[Bar], n: int = ATR_BARS) -> float | None:
     return round(sum(trs[-n:]) / n, 2)
 
 
-def levels(bars: list[Bar], now: dt.datetime) -> dict:
-    """Today's range so far, the Asian range and yesterday's high, low and close, from 1-minute bars."""
+DAY_OPEN = dt.time(18, 0)        # a gold trading day opens at 18:00 New York the evening before
+COVER_SLACK = 30 * 60           # yesterday's bars must start within this many seconds of its open to count as the whole day
+
+
+def _by_day(bars: list[Bar], now: dt.datetime) -> dict[dt.date, list[Bar]]:
+    utc = dt.timezone.utc
+    out: dict[dt.date, list[Bar]] = {}
+    for b in bars:
+        if not b.complete and b.t + 60 > now.timestamp():
+            continue
+        out.setdefault(trading_day(dt.datetime.fromtimestamp(b.t, utc)), []).append(b)
+    return out
+
+
+def _covers_day(day: dt.date, rows: list[Bar]) -> bool:
+    opened = dt.datetime.combine(day - dt.timedelta(days=1), DAY_OPEN, NEW_YORK).timestamp()
+    return bool(rows) and rows[0].t <= opened + COVER_SLACK
+
+
+def levels(bars: list[Bar], now: dt.datetime, history: list[Bar] | None = None) -> dict:
+    """Today's range so far, the Asian range and yesterday's high, low and close, from 1-minute bars. Yesterday comes from
+    `history` (5-minute bars, which reach back days) when given. 1-minute bars reach back only about a day, so on their own
+    they can hold just the end of yesterday (2 Dec 2026: the agent called 3,669.05 yesterday's high when it was 3,677.49);
+    a yesterday that does not start near its 18:00 New York open is left out rather than reported wrong."""
     utc = dt.timezone.utc
     day = trading_day(now)
-    by_day: dict[dt.date, list[Bar]] = {}
-    for b in bars:
-        if b.t + 60 > now.timestamp():
-            continue
-        by_day.setdefault(trading_day(dt.datetime.fromtimestamp(b.t, utc)), []).append(b)
+    by_day = {d: [b for b in rows if b.t + 60 <= now.timestamp()] for d, rows in _by_day(bars, now).items()}
     out: dict = {"trading_day": day.isoformat()}
     today = by_day.get(day, [])
     if today:
@@ -61,11 +79,13 @@ def levels(bars: list[Bar], now: dt.datetime) -> dict:
         asia = [b for b in today if session_name(dt.datetime.fromtimestamp(b.t, utc)) == "asia"]
         if asia and session_name(now) != "asia":
             out["asia_high"], out["asia_low"] = max(b.h for b in asia), min(b.l for b in asia)
-    earlier = sorted(d for d in by_day if d < day)
-    if earlier:
-        y = by_day[earlier[-1]]
-        out.update(yesterday=earlier[-1].isoformat(), yesterday_high=max(b.h for b in y), yesterday_low=min(b.l for b in y),
-                   yesterday_close=y[-1].c)
+    for source in ([_by_day(history, now)] if history else []) + [by_day]:
+        earlier = sorted(d for d in source if d < day)
+        if earlier and _covers_day(earlier[-1], source[earlier[-1]]):
+            y = source[earlier[-1]]
+            out.update(yesterday=earlier[-1].isoformat(), yesterday_high=max(b.h for b in y), yesterday_low=min(b.l for b in y),
+                       yesterday_close=y[-1].c)
+            break
     return out
 
 
@@ -87,12 +107,12 @@ def _where(price: float, lv: dict) -> list[str]:
 def card(*, symbol: str, side: str, lots: float, units: float, limit: float, stop: float, target: float | None, why: str,
          max_loss: float | None, source: str, bars: list[Bar], now: dt.datetime, flat_by: dt.datetime | None,
          headlines: list[dict] | None = None, warnings: list[str] | None = None, strategy: str | None = None,
-         confidence: dict | None = None) -> dict:
+         confidence: dict | None = None, history: list[Bar] | None = None) -> dict:
     long = side == "buy"
     risk = abs(limit - stop)
     reward = abs(target - limit) if target is not None else None
     atr = atr_5m(bars)
-    lv = levels(bars, now)
+    lv = levels(bars, now, history)
     sess = session_name(now)
     events = macro.between(now - macro.WARN_AFTER, flat_by) if flat_by else macro.near(now)
     context = [f"Now: {now.astimezone(IST):%H:%M} IST ({now.astimezone(NEW_YORK):%H:%M} New York), "

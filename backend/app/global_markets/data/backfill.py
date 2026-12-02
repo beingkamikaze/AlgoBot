@@ -38,34 +38,44 @@ def pending_days(symbol: str, start: dt.date, today: dt.date, root: Path | None 
     return [d for d in out if d < HELD_BACK_FROM] + [d for d in out if d >= HELD_BACK_FROM]
 
 
+RECENT_DAYS = 3              # days this recent are always downloaded before older history
+
+
+def next_day(symbol: str, start: dt.date, today: dt.date, root: Path | None = None) -> dt.date | None:
+    """The day to download now: the newest missing day of the last RECENT_DAYS first, so the agent, the monitor and the
+    charts get yesterday as soon as it exists, then older history in the usual order. Asked again before every day: until
+    2 Dec 2026 the list was made once per run, so a new day waited behind hundreds of old ones (and every busy-server wait)."""
+    days = pending_days(symbol, start, today, root)
+    recent = [d for d in days if d >= today - dt.timedelta(days=RECENT_DAYS)]
+    return max(recent) if recent else (days[0] if days else None)
+
+
 def run(symbol: str, start: dt.date, stop: threading.Event, fetch=dukascopy.fetch_day, today=None, max_days: int | None = None,
         root: Path | None = None) -> int:
     """Works through the pending days until they run out or `stop` is set; returns how many days it finished."""
     finished, backoff = 0, FIRST_BACKOFF
-    for day in pending_days(symbol, start, today or dt.datetime.now(dt.timezone.utc).date(), root):
+    while not stop.is_set():
         if max_days is not None and finished >= max_days:
             break
-        state["current_day"] = day.isoformat()
-        while not stop.is_set():
-            try:
-                store.save_day(symbol, day, fetch(symbol, day), root=root)
-                state.update(last_error=None, backoff_seconds=0)
-                backoff = FIRST_BACKOFF
-                finished += 1
-                stop.wait(PAUSE)
-                break
-            except dukascopy.Busy as e:
-                state.update(last_error=f"{day}: {e}", backoff_seconds=backoff)
-                stop.wait(backoff)
-                backoff = min(backoff * 2, MAX_BACKOFF)
-            except dukascopy.BadFile as e:      # will not improve by asking again: recorded, and shown as a gap
-                log.warning("%s %s: %s", symbol, day, e)
-                state["last_error"] = f"{day}: {e}"
-                store.save_day(symbol, day, None, status="bad", root=root)
-                finished += 1
-                break
-        if stop.is_set():
+        day = next_day(symbol, start, today or dt.datetime.now(dt.timezone.utc).date(), root)
+        if day is None:
             break
+        state["current_day"] = day.isoformat()
+        try:
+            store.save_day(symbol, day, fetch(symbol, day), root=root)
+            state.update(last_error=None, backoff_seconds=0)
+            backoff = FIRST_BACKOFF
+            finished += 1
+            stop.wait(PAUSE)
+        except dukascopy.Busy as e:            # wait, then choose again: a new day may have arrived meanwhile
+            state.update(last_error=f"{day}: {e}", backoff_seconds=backoff)
+            stop.wait(backoff)
+            backoff = min(backoff * 2, MAX_BACKOFF)
+        except dukascopy.BadFile as e:      # will not improve by asking again: recorded, and shown as a gap
+            log.warning("%s %s: %s", symbol, day, e)
+            state["last_error"] = f"{day}: {e}"
+            store.save_day(symbol, day, None, status="bad", root=root)
+            finished += 1
     state["current_day"] = None
     return finished
 

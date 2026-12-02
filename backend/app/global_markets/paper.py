@@ -307,6 +307,7 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
             params["card"] = signals.card(
                 symbol=inst.symbol, side=side, lots=lots, units=inst.units(lots), limit=limit, stop=stop, target=target,
                 why=why, max_loss=(v.get("numbers") or {}).get("max_loss"), source=source, bars=bars(inst.symbol, source),
+                history=feed.series(inst.symbol, "5m", source).bars,
                 now=now, flat_by=_flat_by_dt(now, lim), headlines=_headlines(inst.symbol), warnings=v.get("warnings"),
                 **(_from_idea(idea) if idea else _from_signal(signal)))
         except Exception as e:  # noqa: BLE001 - the ticket stands without its card; the card says why it is missing

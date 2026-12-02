@@ -139,6 +139,7 @@ def scan(now: dt.datetime | None = None, symbol: str = "XAUUSD", bars_by_tf: dic
             card = signals.card(symbol=symbol, side=cand.side, lots=lots, units=inst.units(lots) if lots else 0.0, limit=ref,
                                 stop=cand.stop, target=target, why=cand.rule, max_loss=None, source=source,
                                 bars=feed.series(symbol, "1m", source).bars if bars_by_tf is None else bars_by_tf.get("1m", []),
+                                history=feed.series(symbol, "5m", source).bars if bars_by_tf is None else bars_by_tf.get("5m"),
                                 now=now, flat_by=w.flat_by, headlines=None, warnings=warnings, strategy=cls.name,
                                 confidence={"grade": grade, "why": _confidence_text(grade, ev, report)})
             row = {"symbol": symbol, "strategy_id": sid, "strategy_version": this_version, "side": cand.side, "timeframe": tf,

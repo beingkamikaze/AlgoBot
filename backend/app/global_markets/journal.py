@@ -279,3 +279,43 @@ def review(user_id: str, kind: str, end: dt.date | None = None) -> dict:
 
 def reviews(user_id: str, limit: int = 20) -> list[dict]:
     return db().select("global_reviews", {"user_id": eq(user_id)}, order="created_at.desc", limit=limit)
+
+
+# ---------------------------------------------------------------- patterns across post-mortems
+
+ENOUGH_TRADES = 30          # below this many trades with a tag, its numbers are too few to act on
+
+
+def patterns(user_id: str) -> dict:
+    """How often each mistake tag comes up across ALL closed gold trades (paper and MT5 demo) that have a post-mortem, and how
+    those trades did against the ones without the tag. Counted by code from the stored tags; nothing here changes a rule or
+    reaches the agent: a pattern worth acting on is tested properly first, and you decide."""
+    d = db()
+    trades = [t for t in d.select("global_trades", {"user_id": eq(user_id)}, order="entry_ts") if t.get("exit_ts")]
+    tags_by = {j["trade_id"]: [x for x in (j.get("mistake_tags") or []) if x in MISTAKE_TAGS]
+               for j in d.select("global_trade_journal", {"user_id": eq(user_id)})}
+    tagged = [t for t in trades if tags_by.get(t["id"])]
+
+    def summary(rows: list[dict]) -> dict:
+        rs = [float(t["r_multiple"]) for t in rows if t.get("r_multiple") is not None]
+        nets = [float(t.get("net_pnl") or 0) for t in rows]
+        return {"trades": len(rows), "net_dollars": round(sum(nets), 2),
+                "avg_r": round(sum(rs) / len(rs), 2) if rs else None,
+                "win_rate": round(sum(1 for x in nets if x > 0) / len(nets), 2) if nets else None}
+
+    out = []
+    for tag in MISTAKE_TAGS:
+        if tag == "no mistake":
+            continue
+        with_tag = [t for t in tagged if tag in tags_by[t["id"]]]
+        if not with_tag:
+            continue
+        rest = [t for t in tagged if tag not in tags_by[t["id"]]]
+        last = with_tag[-1]
+        out.append({"tag": tag, **summary(with_tag), "share": round(len(with_tag) / len(tagged), 2),
+                    "others": summary(rest), "last_seen": last.get("trading_day") or last["entry_ts"][:10],
+                    "enough": len(with_tag) >= ENOUGH_TRADES})
+    out.sort(key=lambda p: (-p["trades"], p["tag"]))
+    clean = [t for t in tagged if tags_by[t["id"]] == ["no mistake"]]
+    return {"closed_trades": len(trades), "with_postmortem": len(tagged), "no_mistake": summary(clean),
+            "patterns": out, "enough_trades": ENOUGH_TRADES}

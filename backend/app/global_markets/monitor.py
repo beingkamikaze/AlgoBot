@@ -148,7 +148,7 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
                 "price_age_seconds": max(0, int(now.timestamp() - (m1[-1].t + 60)))}
     minutes_in = max(0, int((now.timestamp() - s.entry_t) // 60))
     minutes_left = int((s.flat_by - now).total_seconds() // 60) if s.flat_by else None
-    lv = signals.levels(m1, now)
+    lv = signals.levels(m1, now, m5)
     c5 = m5[-1].c
     checks: list[dict] = []
 
