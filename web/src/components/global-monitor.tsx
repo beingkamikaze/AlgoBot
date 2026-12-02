@@ -202,9 +202,11 @@ export function GlobalMonitor() {
                   )}
                   {m.agent_wrong_if && (
                     <div className="rounded-md border border-line bg-canvas/60 p-2.5 text-xs">
-                      <span className="eyebrow">The agent said it is wrong if</span>
+                      <span className="eyebrow">{m.wrong_if_by === "strategy" ? "The strategy says it is wrong if" : "The agent said it is wrong if"}</span>
                       <p className="mt-1 text-fg">{m.agent_wrong_if}</p>
-                      <p className="mt-1 text-2xs text-subtle">Code cannot check the agent&apos;s own words: compare them with the chart yourself.</p>
+                      <p className="mt-1 text-2xs text-subtle">{m.wrong_if_by === "strategy"
+                        ? "From the signal this trade came from: compare it with the chart yourself."
+                        : "Code cannot check the agent’s own words: compare them with the chart yourself."}</p>
                     </div>
                   )}
                   {!m.trade.exit_ts && (

@@ -37,7 +37,7 @@ from app.global_markets.agent import snapshot
 from app.global_markets.clock import IST, NEW_YORK, day_window, market_status
 from app.global_markets.data import feed
 from app.global_markets.risk import Limits
-from app.global_markets.strategies.library import COMEX_OPEN, NY_RANGE_MINUTES
+from app.global_markets.strategies.library import COMEX_OPEN, NY_RANGE_MINUTES, STRATEGIES
 from app.indicators import core as ind
 from app.market.models import Bar
 
@@ -50,6 +50,15 @@ SEVERITY = {"high": 3, "medium": 2, "low": 1}
 HEALTH_ORDER = {"no data": 0, "on track": 0, "watch": 1, "at risk": 2, "thesis broken": 3}
 STRATEGY_NAMES = {"asia-breakout": "Asian range breakout", "ny-open-range": "New York open range",
                   "failed-break": "Failed break of yesterday's high or low", "agent": "Gold agent idea"}
+
+
+def strategy_name(sid: str | None) -> str | None:
+    """Every scanner strategy by its own name: until 2 Dec 2026 only the first three were named here, so a trade from any of the
+    nine added later showed "no strategy linked"."""
+    if not sid:
+        return None
+    cls = STRATEGIES.get(sid)
+    return STRATEGY_NAMES.get(sid) or (cls.name if cls else sid)
 
 _state: dict[str, dict] = {}     # trade id -> {"checks": {key: ok}, "health": str, "alerts": [...]}
 _lock = threading.Lock()
@@ -65,7 +74,7 @@ class Setup:
     entry_t: int
     flat_by: dt.datetime | None
     strategy: str | None = None  # asia-breakout / ny-open-range / failed-break / agent / None
-    wrong_if: str | None = None  # the agent's own words
+    wrong_if: str | None = None  # the agent's own words, or the signal's invalidation for a strategy
 
     @property
     def d(self) -> int:
@@ -252,7 +261,8 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
 # ---------------------------------------------------------------- your trades
 
 def _origin(t: dict) -> tuple[str | None, str | None]:
-    """Which strategy (or the agent) took this trade, and the agent's "wrong if" when it was the agent."""
+    """Which strategy (or the agent) took this trade, and when it is wrong: the agent's own "wrong if", or the signal's
+    invalidation for a scanner strategy (shown for you to judge; only three strategies also have a coded thesis check)."""
     ctx = t.get("entry_context") or {}
     if not ctx.get("order_id"):
         return None, None
@@ -264,7 +274,9 @@ def _origin(t: dict) -> tuple[str | None, str | None]:
         return "agent", ((idea[0].get("proposal") or {}).get("wrong_if") if idea else None)
     if p.get("signal_id"):
         sig = d.select("global_signals", {"id": eq(p["signal_id"])})
-        return (sig[0]["strategy_id"] if sig else None), None
+        if not sig:
+            return None, None
+        return sig[0]["strategy_id"], (sig[0].get("explanation") or {}).get("invalidation")
     return None, None
 
 
@@ -340,12 +352,13 @@ def analyze_trade(user_id: str, trade_id: str, now: dt.datetime | None = None, b
         "trade": {"id": t["id"], "mode": t["mode"], "symbol": t["symbol"], "side": t["side"], "lots": t["lots"],
                   "units": t["units"], "entry": t["entry"], "entry_ts": t["entry_ts"], "exit_ts": t.get("exit_ts"),
                   "price_source": t["price_source"], "strategy": s.strategy,
-                  "strategy_name": STRATEGY_NAMES.get(s.strategy or "", None), "why": (t.get("entry_context") or {}).get("why"),
+                  "strategy_name": strategy_name(s.strategy), "why": (t.get("entry_context") or {}).get("why"),
                   "closing": bool(not t.get("exit_ts") and db().select(
                       "global_orders", {"trade_id": eq(t["id"]), "leg": eq("exit"), "state": eq("working")}))},
         "direction": "long" if s.d > 0 else "short",
         "levels": {"entry": s.entry, "stop": s.stop, "target": s.target, "entry_t": s.entry_t},
         "agent_wrong_if": s.wrong_if,
+        "wrong_if_by": None if not s.wrong_if else ("agent" if s.strategy == "agent" else "strategy"),
         "flat_by": s.flat_by.isoformat() if s.flat_by else None,
         **a,
         "as_of": now.isoformat(timespec="seconds"),

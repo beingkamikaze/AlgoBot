@@ -144,3 +144,18 @@ def test_the_monitor_does_not_load_nse_market_code():
             "'app.risk.engine', 'app.monitor.analysis']; print([m for m in bad if m in sys.modules])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "[]"
+
+
+def test_a_trade_from_any_scanner_strategy_is_named_and_carries_its_invalidation(monkeypatch):
+    from .fakes import FakeDB
+    fdb = FakeDB()
+    monkeypatch.setattr(monitor, "db", lambda: fdb)
+    sig = fdb.insert("global_signals", {"strategy_id": "ema-pullback", "explanation": {
+        "invalidation": "Price goes back beyond the pullback's low of 3,643.85."}})[0]
+    order = fdb.insert("global_orders", {"params": {"signal_id": sig["id"]}})[0]
+    t = {"side": "buy", "entry": 3660.73, "entry_ts": "2026-12-02T14:53:00+00:00",
+         "entry_context": {"order_id": order["id"], "stop": 3642.49, "target": 3688.09}}
+    s = monitor.setup_for(t, None)
+    assert s.strategy == "ema-pullback" and monitor.strategy_name(s.strategy) == "EMA trend pullback (1h/15m/5m)"
+    assert s.wrong_if == "Price goes back beyond the pullback's low of 3,643.85."
+    assert monitor.strategy_name("ny-open-range") == "New York open range" and monitor.strategy_name(None) is None
