@@ -181,6 +181,8 @@ export type AgentDesk = {
   ideas: AgentIdea[]; market_open: boolean; in_window: boolean; in_asia: boolean; asia_looks: number; late_looks: number; part: "asia" | "main" | "late" | null; hours: string; enabled: boolean; ai_ready: boolean; looks_per_day: number;
   paused?: boolean; extra_looks?: number; more_step?: number;
   cooldown_minutes: number; idea_minutes: number;
+  schedule?: { trading_day: string; source: string; parts: { name: string; start_ist: string; end_ist: string; movement: string;
+    note: string; rating: "busiest" | "good" | "steady" | "quiet" | "avoid"; now: boolean }[] };
   state: { status: string; error: string | null; last_look: string | null; looks_today: number };
   record: { looks: number; all: AgentGroup; passed_checks: AgentGroup; vetoed: AgentGroup; you_took: AgentGroup; note: string };
 };

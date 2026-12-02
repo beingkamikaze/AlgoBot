@@ -266,6 +266,7 @@ export function GlobalAgentView() {
         </div>
         <div className="flex min-w-0 flex-col gap-4 xl:col-span-4">
           <TelegramPanel />
+          {data?.schedule && <SchedulePanel schedule={data.schedule} />}
           <Panel title="Track record">
             {!data ? <SkeletonRows rows={4} /> : (
               <>
@@ -290,5 +291,35 @@ export function GlobalAgentView() {
         </div>
       </div>
     </>
+  );
+}
+
+const RATING: Record<string, { label: string; tone: "up" | "info" | "neutral" | "warn" }> = {
+  busiest: { label: "busiest", tone: "up" }, good: { label: "good", tone: "info" }, steady: { label: "steady", tone: "neutral" },
+  quiet: { label: "quiet", tone: "neutral" }, avoid: { label: "avoid", tone: "warn" },
+};
+
+/** When gold moves during its trading day, in IST: measured once on research days, pinned to the driving market's clock. */
+function SchedulePanel({ schedule }: { schedule: NonNullable<AgentDesk["schedule"]> }) {
+  return (
+    <Panel title="When gold moves (IST)" flush>
+      <ul className="divide-y divide-line text-[12.5px]">
+        {schedule.parts.map((p) => (
+          <li key={p.name} className={`flex items-start gap-3 px-4 py-2 ${p.now ? "bg-accent/10" : ""}`}>
+            <span className="num w-[92px] shrink-0 text-muted">{p.start_ist}–{p.end_ist}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-fg">{p.name}</span>
+                <Badge tone={RATING[p.rating].tone}>{RATING[p.rating].label}</Badge>
+                <span className="num text-xs text-muted">{p.movement} movement</span>
+                {p.now && <Badge tone="accent">now</Badge>}
+              </div>
+              <p className="text-xs text-muted">{p.note}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="px-4 py-3 text-xs text-subtle">{schedule.source}</p>
+    </Panel>
   );
 }

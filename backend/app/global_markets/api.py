@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from app.auth import User, current_user
 from app.config import get_settings
 from app.db import DBError, db, eq
-from app.global_markets import indicators, journal, macro, news, news_tags, paper, research, scanner
+from app.global_markets import indicators, journal, macro, news, news_tags, paper, research, scanner, schedule
 from app.global_markets.agent import desk
 from app.global_markets.clock import IST, day_window, market_status
 from app.global_markets.costs import spread_by_hour
@@ -386,7 +386,8 @@ async def agent_desk(user: User = Depends(current_user)) -> dict:
             "asia_looks": s.global_agent_asia_looks, "late_looks": s.global_agent_late_looks,
             "ai_ready": s.llm_configured, "looks_per_day": s.global_agent_looks_per_day,
             "paused": desk.control()["paused"], "extra_looks": desk.extra_looks(now), "more_step": desk.MORE_STEP,
-            "cooldown_minutes": s.global_agent_cooldown_minutes, "idea_minutes": desk.IDEA_MINUTES}
+            "cooldown_minutes": s.global_agent_cooldown_minutes, "idea_minutes": desk.IDEA_MINUTES,
+            "schedule": schedule.today(now)}
 
 
 @router.get("/agent/ideas/{idea_id}")
