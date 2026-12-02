@@ -49,10 +49,10 @@ class Settings(BaseSettings):
     global_backfill_start: str = "2021-01-01"
     # The gold agent (paper): GPT-5 looks at the live market when something happens and proposes trades for you to confirm
     global_agent_enabled: bool = True
-    global_agent_looks_per_day: int = 16      # each look is one strategist call (plus a reviewer call for a trade idea)
+    global_agent_looks_per_day: int = 40      # (16 until 2 Dec 2026, raised with the 15-minute check) each look is one strategist call (plus a reviewer call for a trade idea)
     global_agent_asia_looks: int = 8          # extra looks from the 18:00 New York reopen until the entry window opens (0 = off)
     global_agent_late_looks: int = 8          # extra looks from 11:00 to 16:00 New York, after the main window (0 = off)
-    global_agent_cooldown_minutes: int = 30   # routine triggers (headlines, trend changes, the hourly check): one look this often
+    global_agent_cooldown_minutes: int = 15   # routine triggers (headlines, trend changes, the 15-minute check): one look this often
     global_agent_fast_cooldown_minutes: int = 5   # important triggers (a key level crossed, a big bar, a release, a new session)
 
     # Telegram approval: ideas and paper tickets on your phone, confirmed with a tap. Make a bot with @BotFather and put

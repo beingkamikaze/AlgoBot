@@ -21,7 +21,7 @@ from app.market.models import Bar
 TIMEFRAMES = ("5m", "15m", "1h")
 RECENT_5M = 12                     # the last hour of 5-minute bars, written out
 BIG_BAR_ATR = 2.0                  # a 5-minute bar this many typical moves long is news in itself
-HEARTBEAT_MINUTES = 60             # look at least this often inside the window, even if nothing happened
+HEARTBEAT_MINUTES = 15             # look at least this often inside the window, even if nothing happened (60 until 2 Dec 2026)
 PULLBACK_ATR = 3.0                 # price this many typical moves back from the day's high (low) is a possible turn (2 Dec 2026)
 
 

@@ -176,7 +176,7 @@ def important(trigger: str) -> bool:
     """A trigger worth a quick look: a key level crossed (Asian or yesterday's high, low or close), a big bar, a possible turn
     (a pullback of 3 typical moves from the day's high or low, a bar rejected at a key level), a high-level release
     just out, a new session, the day's first look. Headlines, trend changes, a new high or low for the day (it can happen bar after
-    bar in a trending market), low and medium releases and the hourly check are routine and wait for the longer cooldown."""
+    bar in a trending market), low and medium releases and the 15-minute check are routine and wait for the longer cooldown."""
     return any(k in trigger for k in IMPORTANT)
 
 

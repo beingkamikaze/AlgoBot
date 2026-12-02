@@ -216,7 +216,7 @@ webhooks need a paid TradingView plan and two-factor authentication on the Tradi
       strategist proposes one trade or passes; code checks the stop, reward:risk and that every number is from the facts; a
       reviewer agent can turn ideas down but never approve. An idea becomes an ordinary paper ticket only when you ask, sized by
       the risk check, confirmed by you. A scorekeeper records how every idea would have ended. Untested by nature (GPT-5 has seen
-      past prices): graded low, never used to choose settings. Budget: 16 looks a day, one per 15 minutes (`GLOBAL_AGENT_*`)
+      past prices): graded low, never used to choose settings. Budget: 40 looks in the main window, a check at least every 15 minutes (`GLOBAL_AGENT_*`)
 - [x] Telegram approval, built 23 Nov 2026 (`app/telegram/`, migration `0010_telegram.sql`, `TELEGRAM_BOT_TOKEN`): link one
       private chat with a one-time code from the XAUUSD agent page; live ideas arrive with buttons, a ticket takes two taps to
       confirm and the risk check runs again; fills and exits are sent. Long-polling, so no public URL is needed. Paper only
