@@ -193,6 +193,31 @@ def stream_quote() -> Quote | None:
     return Quote(q["mid"], q["seen"], "GoldAPI stream") if q else None
 
 
+WATCH_SECONDS = 60          # while the stream is off, the price shown for open trades is at most this old (2 Dec 2026)
+WATCH_RESERVE = 150         # Twelve Data calls kept back each day for the bars the charts, scanner and paper loop need
+
+
+def watch_quote(symbol: str = "XAUUSD") -> Quote | None:
+    """The price to SHOW an open spot trade at: GoldAPI's when it is streaming, otherwise Twelve Data's latest price asked at
+    most once a minute (shared with `quote`), while more than WATCH_RESERVE of the day's calls are left. Without it the page
+    showed the last 1-minute bar, fetched every 2 minutes: up to about 3 minutes old once the day's GoldAPI tokens ran out.
+    Callers ask only while a trade is open. None when there is no fresh price: then they keep the bars' price."""
+    live = stream_quote()
+    if live is not None:
+        return live
+    key = get_settings().twelvedata_api_key
+    if not key or twelvedata.calls_today() >= twelvedata.DAILY_CALLS - WATCH_RESERVE:
+        return None
+
+    def load():
+        try:
+            return Quote(twelvedata.price(symbol, key), time.time(), "Twelve Data")
+        except twelvedata.TwelveDataError:
+            return None
+    q = _cached(f"quote|{symbol}", WATCH_SECONDS, load)
+    return q if q is not None and time.time() - q.at <= WATCH_SECONDS + 15 else None
+
+
 def quote(symbol: str, source: str | None = None) -> Quote | None:
     """The price right now, or None when there is no fresh one. Spot uses GoldAPI's stream when it is live, otherwise asks
     Twelve Data for its latest price (one call);

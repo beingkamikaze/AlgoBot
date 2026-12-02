@@ -110,3 +110,19 @@ def test_a_ticket_from_a_signal_keeps_the_strategy_and_sets_the_target_from_its_
     assert p["limit"] == 4000.6 and p["target"] == round(4000.6 + 2 * 10.6, 2) and p["signal_id"] == "sig-1"
     assert p["card"]["source"] == "Asian range breakout" and p["card"]["confidence"]["why"] == "105 trades, -0.16R"
     assert o["state"] == "proposed"                                              # still needs your confirmation
+
+
+def test_rule_signals_and_agent_ideas_within_30_minutes_are_marked_as_agreeing_or_clashing():
+    sigs = [{"id": "s1", "strategy_id": "ny-open-range", "side": "sell", "signal_ts": "2026-12-02T15:30:00+00:00"},
+            {"id": "s2", "strategy_id": "ema-pullback", "side": "buy", "signal_ts": "2026-12-02T12:00:00+00:00"}]
+    ideas = [{"id": "i1", "kind": "trade", "side": "buy", "setup": "pullback", "state": "new", "created_at": "2026-12-02T15:41:00+00:00"},
+             {"id": "i2", "kind": "trade", "side": "sell", "setup": "reversal", "state": "vetoed", "created_at": "2026-12-02T15:01:00+00:00"},
+             {"id": "i3", "kind": "pass", "side": None, "created_at": "2026-12-02T15:35:00+00:00"}]
+    scanner.crosscheck(sigs, ideas)
+    s1, s2 = sigs
+    assert s1["agent_conflicts"] == ["agent buy (pullback) at 21:11 IST"]
+    assert s1["agent_agrees"] == ["agent sell (reversal, turned down) at 20:31 IST"]
+    assert s2["agent_agrees"] == [] and s2["agent_conflicts"] == []                      # hours apart: no comparison
+    assert ideas[0]["rules_conflict"] == ["New York open range sell at 21:00 IST"] and ideas[0]["rules_agree"] == []
+    assert ideas[1]["rules_agree"] == ["New York open range sell at 21:00 IST"]
+    assert "rules_conflict" not in ideas[2]                                                # a pass is not compared

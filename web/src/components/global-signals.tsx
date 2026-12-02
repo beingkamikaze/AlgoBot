@@ -29,10 +29,18 @@ function SignalCard({ s, now, onTicket }: { s: GlobalSignal; now: number; onTick
         <span className="ml-auto flex items-center gap-2">
           {!!s.agree_with?.length && <span title={`Also ${s.side} within 30 minutes: ${s.agree_with.join(", ")}`}><Badge tone="info">{s.agree_with.length + 1} strategies agree</Badge></span>}
           {!!s.conflicts_with?.length && <span title={`The opposite side within 30 minutes: ${s.conflicts_with.join(", ")}`}><Badge tone="warn">conflict</Badge></span>}
+          {!!s.agent_agrees?.length && <span title={s.agent_agrees.join("; ")}><Badge tone="info">agent agrees</Badge></span>}
+          {!!s.agent_conflicts?.length && <span title={s.agent_conflicts.join("; ")}><Badge tone="warn">agent disagrees</Badge></span>}
           {s.your_ticket && <StateBadge state={s.your_ticket} />}
           <Badge tone={live ? "info" : "neutral"}>{live ? `open until ${when(s.expires_at).split(", ").pop()}` : "expired"}</Badge>
         </span>
       </div>
+      {(!!s.conflicts_with?.length || !!s.agent_conflicts?.length) && (
+        <p className="border-b border-line bg-warn/5 px-3 py-1.5 text-xs text-warn">
+          Within 30 minutes, the other side was also called: {[...(s.conflicts_with ?? []), ...(s.agent_conflicts ?? [])].join("; ")}.
+          The market has no clear direction; waiting is often the better choice.
+        </p>
+      )}
       <dl className="grid grid-cols-3 divide-x divide-line border-b border-line">
         {([["Signal close", px(s.ref_price), ""], ["Stop", px(s.stop), "text-down"], ["Target", `${s.target_r}R`, "text-up"]] as const).map(([k, v, ink]) => (
           <div key={k} className="px-3 py-2"><dt className="eyebrow">{k}</dt><dd className={`num mt-0.5 text-[14px] ${ink}`}>{v}</dd></div>

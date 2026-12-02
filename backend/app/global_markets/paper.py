@@ -677,7 +677,7 @@ def overview(user_id: str) -> dict:
             continue
         ctx = t["entry_context"] or {}
         px = price_info(t["symbol"], t["price_source"], now)
-        live = feed.stream_quote() if t["price_source"] == "spot" else None      # GoldAPI's price when streaming: seconds old
+        live = feed.watch_quote(t["symbol"]) if t["price_source"] == "spot" else None   # GoldAPI's price, else Twelve Data's each minute
         if live is not None:
             px = PriceInfo(live.price, max(0.0, now.timestamp() - live.at), t["price_source"])
         long = t["side"] == "buy"
@@ -691,7 +691,7 @@ def overview(user_id: str) -> dict:
     w = day_window(m.trading_day, lim.window())
     source = feed.default_source()
     now_px = price_info("XAUUSD", source, now)
-    live_px = feed.stream_quote() if source == "spot" else None
+    live_px = (feed.watch_quote() if positions else feed.stream_quote()) if source == "spot" else None
     if live_px is not None:
         now_px = PriceInfo(live_px.price, max(0.0, now.timestamp() - live_px.at), source)
     return {

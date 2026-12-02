@@ -149,7 +149,7 @@ export type GlobalSignal = {
   id: string; symbol: string; strategy_id: string; strategy_version: string; side: "buy" | "sell"; timeframe: string;
   signal_ts: string; price_source: "spot" | "futures"; ref_price: number; stop: number; target_r: number;
   state: "new" | "expired"; expires_at: string; created_at: string; your_ticket?: GlobalOrder["state"] | null;
-  agree_with?: string[]; conflicts_with?: string[];
+  agree_with?: string[]; conflicts_with?: string[]; agent_agrees?: string[]; agent_conflicts?: string[];
   explanation: {
     rule: string; conditions: { name: string; met: boolean; detail: string }[]; invalidation: string; stop_reason: string;
     target_reason: string; confidence: string; verdict: string | null; age_when_seen_seconds: number; card: GlobalCard;
@@ -164,6 +164,7 @@ export type GlobalSignals = {
 export type AgentGroup = { ideas: number; judged: number; avg_r?: number; win_rate?: number; total_r?: number };
 export type AgentIdea = {
   id: string; symbol: string; kind: "trade" | "pass"; side: "buy" | "sell" | null; setup: string | null;
+  rules_agree?: string[]; rules_conflict?: string[];
   price_source: "spot" | "futures"; ref_price: number | null; stop: number | null; target: number | null; triggers: string[];
   proposal: {
     decision: "trade" | "pass"; side: string; setup: string; stop: number; target: number; why: string[]; wrong_if: string;

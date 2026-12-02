@@ -623,3 +623,20 @@ def test_the_twelve_data_count_survives_a_restart():
     twelvedata._calls.update(day=None, count=0)              # a restart: the in-memory count is gone
     assert twelvedata.calls_today(now) == 2                  # ... but the saved one is read back
     assert twelvedata.calls_today(now + _dt.timedelta(days=1)) == 0
+
+
+def test_watch_quote_prefers_the_stream_then_asks_twelve_data_once_a_minute_within_budget(monkeypatch):
+    settings_with_key(monkeypatch, "test-key")
+    asked = []
+    monkeypatch.setattr(feed.twelvedata, "price", lambda symbol, key: asked.append(1) or 3650.5)
+    monkeypatch.setattr(feed, "stream_quote", lambda: feed.Quote(3651.0, 1.0, "GoldAPI stream"))
+    assert feed.watch_quote().provider == "GoldAPI stream" and asked == []
+    monkeypatch.setattr(feed, "stream_quote", lambda: None)
+    monkeypatch.setattr(feed.twelvedata, "calls_today", lambda: 100)
+    q = feed.watch_quote()
+    assert q.price == 3650.5 and q.provider == "Twelve Data"
+    feed.watch_quote()
+    assert asked == [1]                                                        # the second ask within a minute is cached
+    feed._cache.clear()
+    monkeypatch.setattr(feed.twelvedata, "calls_today", lambda: feed.twelvedata.DAILY_CALLS - feed.WATCH_RESERVE)
+    assert feed.watch_quote() is None and asked == [1]                         # the bars' reserve is never spent on it

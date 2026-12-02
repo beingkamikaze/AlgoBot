@@ -141,20 +141,24 @@ def key_levels(lv: dict, price: float) -> list[dict]:
             + [{"price": round(x, 2), "label": n, "kind": "resistance"} for x, n in above])
 
 
-def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.datetime) -> dict:
-    """Pure: closed bars in, the read out."""
+def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.datetime,
+            quote: tuple[float, float] | None = None) -> dict:
+    """Pure: closed bars in, the read out. `quote` (price, unix time read) is a live price newer than the last bar: it is used for
+    where the trade is now and how old the price is; every check that reads bars still reads closed bars."""
     m1 = [b for b in m1 if b.complete and b.t + 60 <= now.timestamp()]
     m5 = [b for b in m5 if b.complete and b.t + 300 <= now.timestamp()]
     if not m1 or not m5:
         return {"health": "no data", "headline": "No live bars for XAUUSD yet", "checks": [], "sr": []}
-    price = m1[-1].c
+    price, seen = m1[-1].c, m1[-1].t + 60
+    if quote and quote[1] > seen:
+        price, seen = quote
     since = [b for b in m1 if b.t >= s.entry_t - 60]
     hi = max((b.h for b in since), default=price)
     lo = min((b.l for b in since), default=price)
     best, worst = (hi, lo) if s.d > 0 else (lo, hi)
     r_now = r_of(price, s)
     progress = {"price": round(price, 2), "r": _n(r_now), "mfe_r": _n(r_of(best, s)), "mae_r": _n(r_of(worst, s)),
-                "price_age_seconds": max(0, int(now.timestamp() - (m1[-1].t + 60)))}
+                "price_age_seconds": max(0, int(now.timestamp() - seen))}
     minutes_in = max(0, int((now.timestamp() - s.entry_t) // 60))
     minutes_left = int((s.flat_by - now).total_seconds() // 60) if s.flat_by else None
     lv = signals.levels(m1, now, m5)
@@ -228,8 +232,10 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
                        "detail": "no scheduled US release in the next 30 minutes"})
     age = int(now.timestamp() - (m1[-1].t + 60))
     if market_status(now).is_open:
+        live_age = int(now.timestamp() - seen)
         checks.append({"key": "prices", "name": "Prices are fresh", "ok": age <= STALE_SECONDS, "severity": "medium",
                        "detail": f"latest 1-minute bar closed {age // 60} min {age % 60} s ago"
+                                 + (f"; live price {live_age} s old" if seen > m1[-1].t + 60 else "")
                                  + ("" if age <= STALE_SECONDS else ": every other check is that old too")})
     if minutes_left is not None:
         checks.append({"key": "time", "name": "Time left", "ok": minutes_left > FLAT_WARN_MIN, "severity": "low",
@@ -345,7 +351,8 @@ def analyze_trade(user_id: str, trade_id: str, now: dt.datetime | None = None, b
     else:
         try:
             m1, m5, m15 = bars or _bars(t["price_source"])
-            a = analyze(s, m1, m5, m15, now)
+            q = feed.watch_quote(t["symbol"]) if t["price_source"] == "spot" and bars is None else None
+            a = analyze(s, m1, m5, m15, now, (q.price, q.at) if q else None)
         except Exception as e:  # noqa: BLE001 - the page says why
             a = {"health": "no data", "headline": f"No live bars for XAUUSD: {e}", "checks": [], "sr": []}
     out = {

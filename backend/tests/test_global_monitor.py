@@ -159,3 +159,14 @@ def test_a_trade_from_any_scanner_strategy_is_named_and_carries_its_invalidation
     assert s.strategy == "ema-pullback" and monitor.strategy_name(s.strategy) == "EMA trend pullback (1h/15m/5m)"
     assert s.wrong_if == "Price goes back beyond the pullback's low of 3,643.85."
     assert monitor.strategy_name("ny-open-range") == "New York open range" and monitor.strategy_name(None) is None
+
+
+def test_a_live_price_newer_than_the_last_bar_sets_where_the_trade_is_now():
+    b = market(NOW)
+    last = b["1m"][-1]
+    later = NOW + dt.timedelta(seconds=50)                          # the next bar has not closed yet
+    a = monitor.analyze(setup(strategy="asia-breakout"), b["1m"], b["5m"], b["15m"], later, (4005.5, later.timestamp() - 20))
+    assert a["progress"]["price"] == 4005.5 and a["progress"]["price_age_seconds"] == 20
+    assert a["progress"]["r"] == round((4005.5 - 4001.5) / 4, 2)
+    old = monitor.analyze(setup(strategy="asia-breakout"), b["1m"], b["5m"], b["15m"], NOW, (3990.0, last.t - 5))
+    assert old["progress"]["price"] == 4002.9                       # an older quote never replaces a newer bar

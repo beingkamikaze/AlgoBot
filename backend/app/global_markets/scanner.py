@@ -26,7 +26,7 @@ from app.db import db, eq
 from app.domain.signal import Evidence, grade_confidence
 from app.global_markets import research, signals
 from app.global_markets.backtest import BacktestConfig
-from app.global_markets.clock import TradingWindow, day_window, market_status, trading_day
+from app.global_markets.clock import IST, TradingWindow, day_window, market_status, trading_day
 from app.global_markets.data import feed
 from app.global_markets.data.bars import TF_SECONDS, Ohlcv
 from app.global_markets.instruments import resolve
@@ -244,3 +244,36 @@ class ScanLoop:
                 last_error = msg
                 scan_state.update(at=time.time(), error=msg)
             self._stop.wait(self.every)
+
+
+def crosscheck(signal_rows: list[dict], idea_rows: list[dict], minutes: int = AGREE_MINUTES) -> None:
+    """Rule signals against the agent's trade ideas within `minutes` of each other (added 2 Dec 2026), written onto both lists in
+    place: a signal gets `agent_agrees` / `agent_conflicts`, an idea gets `rules_agree` / `rules_conflict`. Shown so a clash is
+    visible at a glance; it is not a filter and grades nothing (neither side has made money after costs on its own)."""
+    from app.global_markets.strategies.library import STRATEGIES
+
+    def at(iso: str) -> dt.datetime:
+        return dt.datetime.fromisoformat(iso)
+
+    def ist(iso: str) -> str:
+        return at(iso).astimezone(IST).strftime("%H:%M")
+
+    trades = [i for i in idea_rows if i.get("kind") == "trade" and i.get("side") in ("buy", "sell") and i.get("created_at")]
+    for s in signal_rows:
+        s.setdefault("agent_agrees", [])
+        s.setdefault("agent_conflicts", [])
+    for i in trades:
+        i.setdefault("rules_agree", [])
+        i.setdefault("rules_conflict", [])
+    for s in signal_rows:
+        if not s.get("signal_ts"):
+            continue
+        for i in trades:
+            if abs((at(i["created_at"]) - at(s["signal_ts"])).total_seconds()) > minutes * 60:
+                continue
+            same = i["side"] == s["side"]
+            cls = STRATEGIES.get(s["strategy_id"])
+            s["agent_agrees" if same else "agent_conflicts"].append(
+                f"agent {i['side']} ({i.get('setup') or 'idea'}{', turned down' if i.get('state') == 'vetoed' else ''}) at {ist(i['created_at'])} IST")
+            i["rules_agree" if same else "rules_conflict"].append(
+                f"{cls.name if cls else s['strategy_id']} {s['side']} at {ist(s['signal_ts'])} IST")

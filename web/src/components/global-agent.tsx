@@ -42,11 +42,19 @@ function IdeaCard({ idea, now, onTicket }: { idea: AgentIdea; now: number; onTic
         <span className="text-[14px] font-semibold capitalize">{idea.setup ?? "idea"}</span>
         <span className="text-xs text-muted">{day(idea.created_at)} {time(idea.created_at)} IST · {idea.price_source === "futures" ? "GC=F, about 10 min late" : "spot"}</span>
         <span className="ml-auto flex items-center gap-2">
+          {!!idea.rules_agree?.length && <span title={idea.rules_agree.join("; ")}><Badge tone="info">{idea.rules_agree.length === 1 ? "a rule agrees" : `${idea.rules_agree.length} rules agree`}</Badge></span>}
+          {!!idea.rules_conflict?.length && <span title={idea.rules_conflict.join("; ")}><Badge tone="warn">{idea.rules_conflict.length === 1 ? "a rule disagrees" : `${idea.rules_conflict.length} rules disagree`}</Badge></span>}
           {idea.your_ticket && <StateBadge state={idea.your_ticket} />}
           {idea.state === "vetoed" ? <Badge tone="down">Turned down</Badge>
             : live ? <Badge tone="info">open until {time(idea.expires_at!)}</Badge> : <Badge>expired</Badge>}
         </span>
       </div>
+      {!!idea.rules_conflict?.length && (
+        <p className="border-b border-line bg-warn/5 px-3 py-1.5 text-xs text-warn">
+          Within 30 minutes, a rule signal called the other side: {idea.rules_conflict.join("; ")}.
+          The market has no clear direction; waiting is often the better choice.
+        </p>
+      )}
       {p.plan && (
         <dl className="grid grid-cols-4 divide-x divide-line border-b border-line">
           {([["Price seen", px(p.plan.entry), ""], ["Stop", px(p.plan.stop), "text-down"], ["Target", px(p.plan.target), "text-up"],

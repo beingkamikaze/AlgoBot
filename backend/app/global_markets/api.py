@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import time
 from dataclasses import asdict
 
@@ -23,6 +24,7 @@ from app.global_markets.research_window import HELD_BACK_FROM
 from app.global_markets.instruments import resolve
 from app.global_markets.strategies.library import describe
 
+log = logging.getLogger("global.api")
 router = APIRouter(prefix="/global", tags=["global"])
 
 
@@ -288,6 +290,10 @@ async def live_signals(symbol: str = "XAUUSD", user: User = Depends(current_user
     """Recent live signals from the gold strategies (fixed settings), ranked like NSE's (open first, then confidence, agreement
     between strategies within 30 minutes, newest), and the scanner's last pass."""
     rows = scanner.with_agreement(await _paper(scanner.recent, _instrument(symbol).symbol))
+    try:
+        scanner.crosscheck(rows, await _desk(desk.recent))
+    except Exception as e:  # noqa: BLE001 - the signals stand without the agent comparison
+        log.warning("signal/agent crosscheck failed: %s", e)
     if rows:
         mine = await _paper(lambda: db().select("global_orders", {"user_id": eq(user.id)}, order="created_at.desc", limit=100))
         taken = {(o.get("params") or {}).get("signal_id"): o["state"] for o in mine}
@@ -357,6 +363,10 @@ def _taken(user_id: str) -> dict:
 async def agent_desk(user: User = Depends(current_user)) -> dict:
     """The agent's latest looks (trade ideas and passes), what it is doing now, and its forward record."""
     ideas = await _desk(desk.recent)
+    try:
+        scanner.crosscheck(await _paper(scanner.recent, "XAUUSD"), ideas)
+    except Exception as e:  # noqa: BLE001 - the ideas stand without the rule comparison
+        log.warning("agent/signal crosscheck failed: %s", e)
     taken = await _desk(_taken, user.id)
     lim = await _desk(lambda: (db().select("global_limits", {"user_id": eq(user.id)}) or [None])[0])
     for r in ideas:
