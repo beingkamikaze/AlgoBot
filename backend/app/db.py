@@ -7,11 +7,14 @@ discipline lives. Nothing here is reachable from the browser.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
 
 from app.config import get_settings
+
+CONNECT_WAITS = (1.0, 2.0, 4.0)   # seconds before each new try when no connection could be opened
 
 
 class DBError(Exception):
@@ -31,15 +34,24 @@ class DB:
 
     def _send(self, method: str, url: str, *, retry: bool, **kw) -> httpx.Response:
         """A dropped connection is retried once only when resending cannot duplicate anything
-        (reads, and updates/deletes, which set the same values again). Inserts are never resent."""
-        for attempt in (1, 2):
+        (reads, and updates/deletes, which set the same values again). Inserts are never resent after a dropped connection.
+        A connection that never opened (ConnectError: a DNS blip on a flaky network, say) sent nothing, so any call is tried
+        again after a short wait, up to CONNECT_WAITS: the first retry used to be immediate and failed with the same blip."""
+        dropped = connect = 0
+        while True:
             try:
                 return self.client.request(method, url, **kw)
-            except httpx.TransportError as e:
-                if retry and attempt == 1:
+            except httpx.ConnectError as e:
+                if connect < len(CONNECT_WAITS):
+                    time.sleep(CONNECT_WAITS[connect])
+                    connect += 1
                     continue
                 raise DBError(f"{method} {url.rsplit('/', 1)[-1]}: connection to Supabase failed ({e.__class__.__name__})") from e
-        raise AssertionError("unreachable")
+            except httpx.TransportError as e:
+                if retry and dropped == 0:
+                    dropped += 1
+                    continue
+                raise DBError(f"{method} {url.rsplit('/', 1)[-1]}: connection to Supabase failed ({e.__class__.__name__})") from e
 
     def _check(self, r: httpx.Response) -> Any:
         if r.status_code >= 400:
