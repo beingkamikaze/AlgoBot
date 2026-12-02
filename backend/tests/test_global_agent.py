@@ -252,3 +252,40 @@ def test_the_record_groups_ideas_by_what_the_checks_said_and_what_you_did(fdb):
     rec = desk.record({"a"})
     assert rec["all"] == {"ideas": 3, "judged": 3, "avg_r": 0.0, "win_rate": 0.33, "total_r": 0.0}
     assert rec["passed_checks"]["avg_r"] == 0.5 and rec["vetoed"]["avg_r"] == -1.0 and rec["you_took"]["total_r"] == 2.0
+
+
+def _turn_facts(price, bars, today_high=3678.36, today_low=3571.3, zone=None):
+    return {"now": {"trading_day": "2026-12-02", "session": "new_york"}, "price": {"last": price},
+            "levels": {"today_high": today_high, "today_low": today_low, "yesterday_high": 3677.49, "yesterday_low": 3587.46,
+                       "asia_high": 3619.81, "asia_low": 3571.3},
+            "typical_5m_move": 8.7, "recent_5m_bars": bars, "patterns": {"supply_zone_above": zone} if zone else {}}
+
+
+def _b(ny, o, h, lo, c):
+    return {"closed_ny": ny, "open": o, "high": h, "low": lo, "close": c}
+
+
+def test_a_bar_rejected_at_yesterdays_high_and_a_pullback_from_the_days_high_trigger_looks():
+    from app.global_markets.agent import desk
+    now = dt.datetime(2026, 12, 2, 14, 0, tzinfo=dt.timezone.utc)
+    prev = _turn_facts(3672.98, [_b("08:50", 3668.8, 3675.1, 3668.8, 3672.98)])
+    cur = _turn_facts(3674.91, [_b("08:50", 3668.8, 3675.1, 3668.8, 3672.98), _b("08:55", 3668.8, 3678.36, 3668.8, 3674.91)])
+    why = snapshot.triggers(prev, cur, now - dt.timedelta(minutes=2), now)
+    assert any("rejected at yesterday's high (3677.49)" in w for w in why) and all(desk.important(w) for w in why if "rejected" in w)
+    # the same bar seen again at the next look is not news twice
+    assert not any("rejected" in w for w in snapshot.triggers(cur, cur, now, now))
+    # a slide of 3 typical moves (26.10) from the day's high fires once, when it is crossed
+    slid = _turn_facts(3649.07, [_b("09:15", 3651.0, 3652.0, 3648.5, 3649.07)])
+    why = snapshot.triggers(_turn_facts(3667.83, [_b("08:55", 3668.8, 3678.36, 3668.8, 3674.91)]), slid, now, now)
+    assert any("pulled back 29.29 from today's high (3678.36)" in w for w in why)
+    assert not any("pulled back" in w for w in snapshot.triggers(slid, _turn_facts(3647.0, slid["recent_5m_bars"]), now, now))
+
+
+def test_a_bar_closing_through_a_level_is_a_cross_not_a_rejection():
+    prev = _turn_facts(3672.0, [_b("08:50", 3670, 3673, 3669, 3672)])
+    cur = _turn_facts(3679.0, [_b("08:50", 3670, 3673, 3669, 3672), _b("08:55", 3672, 3680, 3671, 3679)], today_high=3680)
+    assert not any("rejected" in w for w in snapshot._turns(prev, cur, 3672.0, 3679.0, 8.7))
+    zone = {"top": 3678.36, "bottom": 3659.79}
+    prev = _turn_facts(3650.0, [_b("08:50", 3650, 3652, 3649, 3650)], zone=zone)
+    cur = _turn_facts(3655.0, [_b("08:50", 3650, 3652, 3649, 3650), _b("08:55", 3651, 3661, 3650, 3655)], zone=zone)
+    assert any("rejected at the supply zone (3659.79)" in w for w in snapshot._turns(prev, cur, 3650.0, 3655.0, 8.7))

@@ -36,6 +36,10 @@ Rules:
 - US releases in the facts carry a level. Be careful from 30 minutes before to 15 minutes after a "high" one (CPI, the jobs
   report, a Fed decision): they can jump price past a stop. Mention a "medium" one (PPI, PCE and GDP, retail sales) if it is
   close. A "low" one (weekly jobless claims, ISM surveys, Fed minutes) rarely moves gold much: it is not a reason to pass.
+- facts.looked_because says what made the watcher call you now. A possible turn ("pulled back ... from today's high", "a
+  5-minute bar was rejected at ...") is a reason to look, not to trade against the trend by itself: a failed break of a key
+  level is a known setup that has not made money on its own in this desk's tests. Propose a trade on it only with the same
+  clear setup and stop as any other idea.
 - If the prices are COMEX futures about 10 minutes late, a fast setup may already be gone: prefer to pass.
 - facts.patterns are measured by code on closed bars (swing highs and lows, the 15-minute structure, candle patterns, the
   next London gold fix, the nearest swing levels, and the nearest supply and demand zones with how fresh they are: a fresh zone

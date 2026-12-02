@@ -22,6 +22,7 @@ TIMEFRAMES = ("5m", "15m", "1h")
 RECENT_5M = 12                     # the last hour of 5-minute bars, written out
 BIG_BAR_ATR = 2.0                  # a 5-minute bar this many typical moves long is news in itself
 HEARTBEAT_MINUTES = 60             # look at least this often inside the window, even if nothing happened
+PULLBACK_ATR = 3.0                 # price this many typical moves back from the day's high (low) is a possible turn (2 Dec 2026)
 
 
 def _r(x) -> float | None:
@@ -116,6 +117,40 @@ def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, he
     return facts
 
 
+def _turns(prev: dict, cur: dict, p: float | None, c: float | None, atr: float | None) -> list[str]:
+    """Possible turns, added 2 Dec 2026 after a $33 fall from the day's high drew no look: a steady slide crosses no level,
+    makes no new low and has no single big bar.
+      - a pullback: price is now PULLBACK_ATR typical moves or more back from today's high (low), and was not at the last look;
+      - a rejection: a 5-minute bar closed since the last look traded beyond a key level (yesterday's or the Asian high or low,
+        the edge of the nearest supply or demand zone) and closed back on this side of it: a failed break."""
+    out: list[str] = []
+    lv = cur.get("levels") or {}
+    if c is not None and p is not None and atr:
+        far = PULLBACK_ATR * atr
+        hi, lo = lv.get("today_high"), lv.get("today_low")
+        if hi is not None and hi - c >= far > hi - p:
+            out.append(f"price pulled back {hi - c:.2f} from today's high ({hi}), about {(hi - c) / atr:.1f} typical moves")
+        if lo is not None and c - lo >= far > p - lo:
+            out.append(f"price pulled back {c - lo:.2f} from today's low ({lo}), about {(c - lo) / atr:.1f} typical moves")
+    last_seen = ((prev.get("recent_5m_bars") or [None])[-1] or {}).get("closed_ny")
+    bars = cur.get("recent_5m_bars") or []
+    seen_at = next((i for i, b in enumerate(bars) if b["closed_ny"] == last_seen), None)
+    fresh = bars[seen_at + 1:] if seen_at is not None else bars[-1:]
+    pat = prev.get("patterns") or {}
+    above = [("yesterday's high", lv.get("yesterday_high")), ("the Asian high", lv.get("asia_high")),
+             ("the supply zone", (pat.get("supply_zone_above") or {}).get("bottom"))]
+    below = [("yesterday's low", lv.get("yesterday_low")), ("the Asian low", lv.get("asia_low")),
+             ("the demand zone", (pat.get("demand_zone_below") or {}).get("top"))]
+    for b in fresh:
+        for name, level in above:
+            if level is not None and b["high"] > level > b["close"]:
+                out.append(f"a 5-minute bar was rejected at {name} ({level}): it traded to {b['high']} and closed back below at {b['close']}")
+        for name, level in below:
+            if level is not None and b["low"] < level < b["close"]:
+                out.append(f"a 5-minute bar was rejected at {name} ({level}): it traded to {b['low']} and closed back above at {b['close']}")
+    return list(dict.fromkeys(out))
+
+
 def triggers(prev: dict | None, cur: dict, last_look: dt.datetime | None, now: dt.datetime) -> list[str]:
     """Why the agent should look now, in plain words. Empty means nothing happened since the last look."""
     out: list[str] = []
@@ -144,6 +179,7 @@ def triggers(prev: dict | None, cur: dict, last_look: dt.datetime | None, now: d
         rng = bars[-1]["high"] - bars[-1]["low"]
         if rng >= BIG_BAR_ATR * atr:
             out.append(f"a big 5-minute bar: {rng:.2f} from high to low, about {rng / atr:.1f} typical moves")
+    out += _turns(prev, cur, p, c, atr)
     for tf in ("15m", "1h"):
         a, b = (prev.get("trend") or {}).get(tf), (cur.get("trend") or {}).get(tf)
         if a and b and a["direction"] != b["direction"]:

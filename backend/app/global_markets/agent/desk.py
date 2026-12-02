@@ -169,11 +169,12 @@ def _market(symbol: str, source: str) -> dict:
     return {tf: feed.series(symbol, tf, source).bars for tf in ("1m", "5m", "15m", "1h")}
 
 
-IMPORTANT = ("rose through", "fell through", "a big 5-minute bar", "a high-level release", "session began", "first look of the trading day")
+IMPORTANT = ("rose through", "fell through", "a big 5-minute bar", "pulled back", "was rejected at", "a high-level release", "session began", "first look of the trading day")
 
 
 def important(trigger: str) -> bool:
-    """A trigger worth a quick look: a key level crossed (Asian or yesterday's high, low or close), a big bar, a high-level release
+    """A trigger worth a quick look: a key level crossed (Asian or yesterday's high, low or close), a big bar, a possible turn
+    (a pullback of 3 typical moves from the day's high or low, a bar rejected at a key level), a high-level release
     just out, a new session, the day's first look. Headlines, trend changes, a new high or low for the day (it can happen bar after
     bar in a trending market), low and medium releases and the hourly check are routine and wait for the longer cooldown."""
     return any(k in trigger for k in IMPORTANT)
@@ -290,6 +291,7 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
 
 
 def _decide(now: dt.datetime, facts: dict, why: list[str], source: str, call) -> dict:
+    facts = {**facts, "looked_because": why}           # what made the watcher call the agent now
     p = brain.strategist(facts, call)
     row = {"symbol": SYMBOL, "price_source": source, "ref_price": facts["price"]["last"], "triggers": why, "facts": facts,
            "proposal": p, "model": chat_model()}
