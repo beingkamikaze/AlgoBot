@@ -107,7 +107,7 @@ def test_a_ticket_from_a_signal_keeps_the_strategy_and_sets_the_target_from_its_
     o = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target_r=2.0, why="First close above the Asian high",
                       signal=signal)
     p = o["params"]
-    assert p["limit"] == 4000.6 and p["target"] == round(4000.6 + 2 * 10.6, 2) and p["signal_id"] == "sig-1"
+    assert p["limit"] == 4001.3 and p["target"] == round(4001.3 + 2 * 11.3, 2) and p["signal_id"] == "sig-1"
     assert p["card"]["source"] == "Asian range breakout" and p["card"]["confidence"]["why"] == "105 trades, -0.16R"
     assert o["state"] == "proposed"                                              # still needs your confirmation
 

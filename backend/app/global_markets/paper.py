@@ -29,7 +29,16 @@ from app.global_markets.risk import (AccountState, Limits, OpenPosition, OrderRe
 log = logging.getLogger("global.paper")
 COSTS = CostModel()
 QUOTES = sim.Quotes(spread=DEFAULT_SPREAD, slippage=COSTS.slippage)
-ENTRY_BUFFER = 0.30             # dollars beyond the ask (a long) so the limit fills on an ordinary next bar
+
+
+def entry_buffer() -> float:
+    """Dollars beyond the ask (a long) or bid (a short) that the entry limit sits, so it still fills when price ticks a little
+    against you (GLOBAL_ENTRY_BUFFER; $0.30 until 3 Dec 2026, then $1.00 at the user's choice after a limit missed by 54 cents).
+    It is the order's real limit: a broker would fill it too, and the risk check judges the trade at that price."""
+    from app.config import get_settings
+    return float(get_settings().global_entry_buffer)
+
+
 EXPIRE_SECONDS = 10 * 60
 STARTING_CAPITAL = 10_000.0      # dollars: about your NSE paper capital
 TICKET_MINUTES = 15             # an unconfirmed ticket expires: its price has moved on
@@ -190,7 +199,7 @@ def idea_estimate(idea: dict, limits_row: dict | None) -> dict | None:
         return None
     inst, lim = resolve(idea.get("symbol") or "XAUUSD"), Limits.from_row(limits_row or {})
     long = idea["side"] == "buy"
-    entry = inst.round_price(float(idea["ref_price"]) + (QUOTES.half + ENTRY_BUFFER) * (1 if long else -1), up=long)
+    entry = inst.round_price(float(idea["ref_price"]) + (QUOTES.half + entry_buffer()) * (1 if long else -1), up=long)
     stop, target = float(idea["stop"]), float(idea["target"])
     if not (stop < entry < target if long else target < entry < stop):
         return {"lots": 0.0, "note": "the entry would already be past the stop or target"}
@@ -237,7 +246,7 @@ def signal_estimate(signal: dict, limits_row: dict | None) -> dict | None:
     if signal.get("stop") is None or signal.get("target_r") is None:
         return None
     inst, long = resolve(signal.get("symbol") or "XAUUSD"), signal["side"] == "buy"
-    entry = inst.round_price(float(signal["ref_price"]) + (QUOTES.half + ENTRY_BUFFER) * (1 if long else -1), up=long)
+    entry = inst.round_price(float(signal["ref_price"]) + (QUOTES.half + entry_buffer()) * (1 if long else -1), up=long)
     risk = abs(entry - float(signal["stop"]))
     target = entry + float(signal["target_r"]) * risk * (1 if long else -1)
     return idea_estimate({"kind": "trade", "symbol": signal.get("symbol"), "side": signal["side"],
@@ -275,7 +284,7 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
         if px.last is None:
             raise PaperError(f"no {source} price for {inst.symbol} right now")
         long = side == "buy"
-        limit = inst.round_price(px.last + (QUOTES.half + ENTRY_BUFFER) * (1 if long else -1), up=long)
+        limit = inst.round_price(px.last + (QUOTES.half + entry_buffer()) * (1 if long else -1), up=long)
         stop = inst.round_price(float(stop), up=not long)
         if target_r is not None:
             target = limit + target_r * (limit - stop)

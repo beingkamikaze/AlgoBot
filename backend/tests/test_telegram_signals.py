@@ -45,7 +45,7 @@ def test_a_signal_goes_to_your_chat_with_its_why_its_money_and_its_backtest(tg, 
 def test_the_estimate_puts_the_target_from_the_ticket_s_own_entry():
     e = paper.signal_estimate({"symbol": "XAUUSD", "side": "buy", "ref_price": 4000.0, "stop": 3990.0, "target_r": 2.0},
                               {"max_loss_per_trade": 20})
-    assert e["entry"] == 4000.6 and e["lots"] > 0 and e["loss_at_stop"] <= 20
+    assert e["entry"] == 4001.3 and e["lots"] > 0 and e["loss_at_stop"] <= 20
     assert e["gain_at_target"] > e["loss_at_stop"]                    # 2R target, minus costs on both sides
 
 

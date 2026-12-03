@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     twelvedata_api_key: str = ""
     global_backfill_enabled: bool = True
     global_backfill_start: str = "2021-01-01"
+    global_entry_buffer: float = 1.0          # dollars an ounce the entry limit sits beyond the ask (buy) or bid (sell); 0.30 until 3 Dec 2026
     # The gold agent (paper): GPT-5 looks at the live market when something happens and proposes trades for you to confirm
     global_agent_enabled: bool = True
     global_agent_looks_per_day: int = 40      # (16 until 2 Dec 2026, raised with the 15-minute check) each look is one strategist call (plus a reviewer call for a trade idea)

@@ -145,6 +145,7 @@ def world(monkeypatch):
     monkeypatch.setattr(paper, "db", lambda: fdb)
     monkeypatch.setattr(paper, "bars", mkt.bars)
     monkeypatch.setattr(paper, "_now", lambda: mkt.now)
+    monkeypatch.setattr(paper, "entry_buffer", lambda: 0.30)       # these fill tests were written with the old $0.30 buffer
     monkeypatch.setattr(paper.feed, "default_source", lambda: "spot")
     monkeypatch.setattr(paper, "_headlines", lambda symbol: [{"title": "Gold steadies", "source": "Test", "time": None}])
     closed: list[str] = []
@@ -365,3 +366,18 @@ def test_a_limit_already_passed_waits_and_never_fills_worse_than_the_limit(world
     monkeypatch.setattr(paper.feed, "quote", lambda s, src=None: paper.feed.Quote(3999.75, mkt.now.timestamp() - 1, "test"))
     assert paper.approve("u1", o3["id"])["state"] == "filled"                 # bid 3999.45: minus slippage would be 3999.35
     assert fdb.tables["global_trades"][-1]["entry"] == 3999.4                  # ... so it fills at the limit, never worse
+
+
+def test_the_entry_limit_sits_one_dollar_beyond_the_ask_by_default(world, monkeypatch):
+    """3 Dec 2026: a buy limit missed by 54 cents on the live stream; the user chose a $1.00 buffer, a real limit a broker
+    would fill too, with the risk check judging the trade at that price."""
+    from app.config import get_settings
+    assert get_settings().global_entry_buffer == 1.0
+    monkeypatch.setattr(paper, "entry_buffer", lambda: 1.0)
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    buy = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4020)
+    assert buy["params"]["limit"] == 4001.3                              # 4000.00 + half the $0.60 spread + $1.00
+    paper.cancel("u1", buy["id"])
+    sell = paper.propose("u1", symbol="XAUUSD", side="sell", stop=4010, target=3980)
+    assert sell["params"]["limit"] == 3998.7
