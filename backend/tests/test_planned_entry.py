@@ -130,3 +130,14 @@ def test_a_breakout_stop_must_sit_a_quarter_typical_move_beyond_the_level_it_bre
     assert any("only 0.50 above today's high (4004.5)" in x for x in thin)
     assert brain.rule_check(facts, idea(price=4005.6)) == []           # 1.10 beyond: fine
     assert brain.rule_check({**facts, "levels": {"asia_low": 3999.0, "today_high": 4008.0}}, idea()) == []  # below it: not breaking it
+
+
+def test_a_planned_limit_further_than_a_quarter_percent_away_is_not_blocked_as_an_unfair_fill(world):
+    """3 Dec 2026: a planned buy-limit 0.41% below the price was blocked as "too far to be a fair fill"; gold then dipped
+    through it and rallied $30. A planned entry is meant to wait away from the price."""
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    o = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3975, target=4040, planned={"type": "limit", "price": 3985.0})
+    assert not any("fair fill" in r for r in o["risk_verdict"]["reasons"]), o["risk_verdict"]
+    plain = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3975, target=4041, lots=0.01)
+    assert plain["params"]["limit"] > 3999                                   # an ordinary ticket is still priced at the market

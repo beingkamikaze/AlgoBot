@@ -105,7 +105,7 @@ class OrderRequest:
     stop: float | None
     target: float | None = None
     leg: str = "entry"
-
+    planned: bool = False       # an entry planned ahead (stop / limit at a price away from now): it is meant to wait
 
 @dataclass
 class PriceInfo:
@@ -268,7 +268,9 @@ def check(o: OrderRequest, lim: Limits, st: AccountState, now: dt.datetime, pric
     else:
         gap = (o.limit / price.last - 1) * 100
         nums["limit_vs_last_pct"] = round(gap, 3)
-        if abs(gap) > FAIR_FILL_PCT:
+        # a planned entry is meant to sit away from the price and wait (its distance is bounded by the agent's checks: at
+        # most 3 typical 5-minute moves); 3 Dec 2026: a planned buy-limit 0.41% below was blocked here, then filled on paper
+        if abs(gap) > FAIR_FILL_PCT and not o.planned:
             block.append(f"limit {o.limit} is {abs(gap):.2f}% from the last price {price.last}: too far to be a fair fill")
         if (long and price.last <= o.stop) or (not long and price.last >= o.stop):
             block.append(f"the last price {price.last} is already beyond the stop {o.stop}")

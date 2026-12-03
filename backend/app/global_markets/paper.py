@@ -429,7 +429,7 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
                                                  f"{inst.min_lot:g} lot would lose more"] if sized else ["lots must be above zero"],
                  "warnings": [], "numbers": {}, "hard": [], "overridable": False}
         else:
-            v = check(OrderRequest(inst, side, lots, limit, stop, target), lim, st, now, px, COSTS).to_dict()
+            v = check(OrderRequest(inst, side, lots, limit, stop, target, planned=bool(planned)), lim, st, now, px, COSTS).to_dict()
         v = _with_releases(v, now, lim)
         params = {"symbol": inst.symbol, "side": side, "lots": lots, "units": inst.units(lots), "type": "LIMIT", "limit": limit,
                   "stop": stop, "target": target, "leg": "entry", "source": source, "last_price": px.last,
@@ -487,7 +487,7 @@ def approve(user_id: str, order_id: str, override: bool = False, reason: str = "
         st, _ = account_state(user_id, acct, now)
         px = live_price_info(p["symbol"], p["source"], now)
         v = check(OrderRequest(resolve(p["symbol"]), p["side"], float(p["lots"]), float(p["limit"]), float(p["stop"]),
-                               float(p["target"]) if p.get("target") is not None else None),
+                               float(p["target"]) if p.get("target") is not None else None, planned=bool(p.get("planned"))),
                   Limits.from_row(lim_row), st, now, px, COSTS).to_dict()
         v = _with_releases(v, now, Limits.from_row(lim_row))
         if v["verdict"] != "PASS":
