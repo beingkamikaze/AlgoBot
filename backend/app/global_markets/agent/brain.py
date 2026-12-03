@@ -39,6 +39,9 @@ Rules:
 - Passing is the normal answer. Most looks should pass. Propose a trade only when the facts show a clear setup AND a clear
   price where the idea is proven wrong.
 - Use only the facts given. Every number you write must appear in the facts, except the stop and target you choose.
+  Quote each number exactly as it appears in the facts (rounding it is fine). Do not write ranges or approximations such as
+  "~3736-3737", and do not write ratios or counts you worked out yourself (reward to risk, "1.2 typical moves"): code works
+  those out. Code checks every number in your reasons and turns the idea down if one is not in the facts.
 - Put the stop where the idea is proven wrong, beyond a level from the facts, between 1 and 3 typical 5-minute moves
   (typical_5m_move) from the last price.
 - The target must be at least 1.5 times as far as the stop, both measured from the price a trade would actually fill at:
