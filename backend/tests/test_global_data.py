@@ -310,7 +310,8 @@ def test_twelvedata_error_answer():
 
 
 def test_twelvedata_stops_at_the_daily_allowance(monkeypatch):
-    monkeypatch.setattr(twelvedata, "_calls", {"day": dt.datetime.now(dt.timezone.utc).date(), "count": twelvedata.DAILY_CALLS})
+    monkeypatch.setattr(twelvedata, "_calls", {"day": dt.datetime.now(dt.timezone.utc).date(),
+                                               "counts": {twelvedata.fp("a-key"): twelvedata.DAILY_CALLS}})
     def never(*a, **k):
         raise AssertionError("must not call the service")
     monkeypatch.setattr(twelvedata.httpx, "get", never)
@@ -640,3 +641,65 @@ def test_watch_quote_prefers_the_stream_then_asks_twelve_data_once_a_minute_with
     feed._cache.clear()
     monkeypatch.setattr(feed.twelvedata, "calls_today", lambda: feed.twelvedata.DAILY_CALLS - feed.WATCH_RESERVE)
     assert feed.watch_quote() is None and asked == [1]                         # the bars' reserve is never spent on it
+
+
+def test_when_twelve_data_runs_out_the_stream_may_take_extra_tokens(tmp_path):
+    """3 Dec 2026: Twelve Data ran out (804 of 800, its own count) with three gold trades open and today's 12 GoldAPI
+    tokens used; the user chose to spend extra tokens so open trades keep live prices."""
+    import datetime as dt
+    from app.global_markets.data import goldstream, twelvedata
+    now = dt.datetime(2026, 12, 3, 16, 0, tzinfo=dt.timezone.utc)
+    b = goldstream.TokenBudget(tmp_path / "t.json")
+    for _ in range(12):
+        b.took(now)
+    assert not b.may_take(now) and b.may_take(now, emergency=True)
+
+
+def test_twelve_data_moves_to_the_next_key_when_one_runs_out(monkeypatch):
+    """3 Dec 2026, the user's choice: more keys, each counted on its own; a key Twelve Data says is out is skipped."""
+    from app.config import get_settings
+    from app.global_markets.data import twelvedata
+    monkeypatch.setattr(get_settings(), "twelvedata_api_key", "key-one")
+    monkeypatch.setattr(get_settings(), "twelvedata_extra_keys", "key-two, key-three")
+    used = []
+
+    class Answer:
+        def __init__(self, doc):
+            self.doc = doc
+
+        def json(self):
+            return self.doc
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        key = headers["Authorization"].split()[-1]
+        used.append(key)
+        if key == "key-one":
+            return Answer({"status": "error", "code": 429, "message": "You have run out of API credits for the day."})
+        return Answer({"status": "ok", "values": []})
+
+    monkeypatch.setattr(twelvedata.httpx, "get", fake_get)
+    assert twelvedata.fetch("XAUUSD", "5m") == [] and used == ["key-one", "key-two"]
+    assert twelvedata.fetch("XAUUSD", "5m") == [] and used[-1] == "key-two"        # key-one stays skipped today
+    assert not twelvedata.out_of_credits()
+    by = {k["key"]: k for k in twelvedata.calls_by_key()}
+    assert by[twelvedata.fp("key-one")]["out"] and by[twelvedata.fp("key-two")]["calls"] == 2
+    assert "key-one" not in str(twelvedata.calls_by_key())                         # only fingerprints, never the key
+
+
+def test_the_gold_stream_takes_tokens_from_the_next_key_when_one_has_none_left(tmp_path, monkeypatch):
+    import datetime as dt
+    from app.global_markets.data import goldstream
+    monkeypatch.setattr(goldstream, "STATE_FILE", tmp_path / "tokens.json")
+    now = dt.datetime.now(dt.timezone.utc)
+    asked = []
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"token": f"t{len(asked)}", "expiresIn": 900}
+
+    s = goldstream.GoldStream("gold-one", post=lambda: asked.append(s.key) or R(), extra_keys=["gold-two"])
+    for _ in range(goldstream.DAILY_TOKENS):
+        s.budgets[0].took(now)
+    assert s._get_token(now) == "t1" and asked == ["gold-two"] and s.status()["key_in_use"] == 2

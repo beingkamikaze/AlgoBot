@@ -96,9 +96,12 @@ def _agent_thesis(s: Setup, m5: list[Bar]) -> dict | None:
         at = dt.datetime.fromtimestamp(broke.t + 300, IST).strftime("%H:%M")
         return {"key": "thesis", "name": name, "ok": False, "severity": "high",
                 "detail": f"broken: the 5-minute bar to {at} IST closed at {broke.c:,.2f}, {word} {lvl:,.2f}"}
-    c = m5[-1].c
+    if not since:                    # 3 Dec 2026: with a gap in the bars it quoted a close from hours before the entry
+        return {"key": "thesis", "name": name, "ok": True, "severity": "high",
+                "detail": "holding: no 5-minute close since the entry yet"}
+    c = since[-1].c
     return {"key": "thesis", "name": name, "ok": True, "severity": "high",
-            "detail": f"holding: last 5-minute close {c:,.2f}, {abs(c - lvl):,.2f} {'above' if long else 'below'} {lvl:,.2f}"}
+            "detail": f"holding: last 5-minute close {c:,.2f}, {abs(c - lvl):,.2f} {'above' if c >= lvl else 'below'} {lvl:,.2f}"}
 
 
 def r_of(price: float, s: Setup) -> float | None:

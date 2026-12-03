@@ -32,7 +32,8 @@ def private_twelvedata_count(monkeypatch, tmp_path):
     """Tests count Twelve Data calls in a temporary file, never in the app's own."""
     from app.global_markets.data import twelvedata
     monkeypatch.setattr(twelvedata, "COUNT_FILE", tmp_path / "twelvedata_calls.json")
-    monkeypatch.setattr(twelvedata, "_calls", {"day": None, "count": 0})
+    monkeypatch.setattr(twelvedata, "_calls", {"day": None, "counts": {}})
+    monkeypatch.setattr(twelvedata, "_out", {"day": None, "keys": set()})
 
 
 @pytest.fixture(autouse=True)

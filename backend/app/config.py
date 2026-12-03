@@ -45,6 +45,7 @@ class Settings(BaseSettings):
 
     # Global setup (XAUUSD): live spot prices, and the slow history download that runs while the app is up
     twelvedata_api_key: str = ""
+    twelvedata_extra_keys: str = ""           # more Twelve Data keys, comma-separated: used in turn when one runs out (3 Dec 2026)
     global_backfill_enabled: bool = True
     global_backfill_start: str = "2021-01-01"
     global_entry_buffer: float = 1.0          # dollars an ounce the entry limit sits beyond the ask (buy) or bid (sell); 0.30 until 3 Dec 2026
@@ -66,6 +67,7 @@ class Settings(BaseSettings):
     # Telegram approval: ideas and paper tickets on your phone, confirmed with a tap. Make a bot with @BotFather and put
     # its token here; then link your chat from the XAUUSD agent page. Only one backend may run with a token at a time.
     goldapi_ws_key: str = ""                  # GoldAPI.io WebSocket key (dashboard): live gold every ~2 s on the free plan
+    goldapi_extra_keys: str = ""              # more GoldAPI WebSocket keys, comma-separated, each with its own token count
     telegram_bot_token: str = ""
 
     # MT5 (demo only until live gold trading is cleared): the bridge runs on the Windows machine next to the MT5 terminal
