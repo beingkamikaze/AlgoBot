@@ -332,3 +332,17 @@ def test_the_wrong_if_must_be_a_price_between_the_price_and_the_stop():
     assert any("no price that proves" in x for x in brain.rule_check(facts, {**good, "wrong_if_level": 0}))
     assert any("between the price and the stop" in x for x in brain.rule_check(facts, {**good, "wrong_if_level": 3990.0}))
     assert any("not in the facts" in x for x in brain.rule_check(facts, {**good, "wrong_if_level": 3998.37}))
+
+
+def test_the_drift_check_goes_by_the_live_price_not_an_old_1_minute_close(both, monkeypatch):
+    """3 Dec 2026: refused ten times, a ticket was allowed on a 1-minute close 95 seconds old while gold was $3 lower."""
+    from app.global_markets.data import feed as gold_feed
+    fdb, clock = both
+    idea = look(NOW, FakeModel(strategist=buy(4002.9, stop_off=2.5, target_off=5)))
+    clock["now"] = NOW + dt.timedelta(minutes=9)                              # the last 1-minute close is 4003.8: +0.90
+    live = gold_feed.Quote(4003.0, clock["now"].timestamp() - 5, "test")       # but the live price is 4003.0: +0.10
+    monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": live)
+    assert desk.ticket("u1", idea["id"], clock["now"])["params"]["last_price"] == 4003.0
+    monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": gold_feed.Quote(4001.5, live.at, "test"))
+    with pytest.raises(desk.AgentError, match="moved -1.40"):                 # the bar says fine-ish; the live price says no
+        desk.ticket("u1", idea["id"], clock["now"])

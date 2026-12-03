@@ -20,6 +20,11 @@ def no_live_gold_price(monkeypatch):
     """No test asks Twelve Data for a price: a paper close waits for the next bar unless a test supplies a quote."""
     from app.global_markets.data import feed as gold_feed
     monkeypatch.setattr(gold_feed, "quote", lambda symbol, source=None: None)
+    from app.global_markets.data import twelvedata as gold_td
+
+    def no_price(*a, **k):
+        raise gold_td.TwelveDataError("no live prices in tests")
+    monkeypatch.setattr(gold_td, "price", no_price)               # feed.watch_quote too (a test can supply its own)
 
 
 @pytest.fixture(autouse=True)

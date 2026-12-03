@@ -372,7 +372,7 @@ def ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
         raise AgentError("this idea was turned down by the checks: it cannot become a ticket")
     if idea["state"] != "new" or (idea.get("expires_at") and idea["expires_at"] < _iso(now)):
         raise AgentError(f"this idea has expired: ideas last {IDEA_MINUTES} minutes")
-    px = paper.price_info(idea["symbol"], idea["price_source"], now)
+    px = paper.live_price_info(idea["symbol"], idea["price_source"], now)
     if px.last is None:
         raise AgentError("no price right now")
     ref, stop = float(idea["ref_price"]), float(idea["stop"])

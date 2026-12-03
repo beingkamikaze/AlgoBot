@@ -86,6 +86,21 @@ def bars(symbol: str, source: str) -> list:
     return feed.series(symbol, "1m", source).bars
 
 
+def live_price_info(symbol: str, source: str, now: dt.datetime | None = None) -> PriceInfo:
+    """The price a ticket, its confirm, the drift check and the "If you enter now" line go by: for spot, GoldAPI's stream or
+    Twelve Data's latest price at most a minute old (`feed.watch_quote`); otherwise the last 1-minute close. 3 Dec 2026: a
+    ticket refused ten times for drift was allowed on a 1-minute close 95 seconds old, while the market was $3 lower."""
+    if source == "spot":
+        try:
+            q = feed.watch_quote(symbol)
+        except Exception as e:  # noqa: BLE001 - the bars still give a price
+            log.info("no live %s quote: %s", symbol, e)
+            q = None
+        if q is not None:
+            return PriceInfo(q.price, max(0.0, (now or _now()).timestamp() - q.at), source)
+    return price_info(symbol, source, now)
+
+
 def price_info(symbol: str, source: str, now: dt.datetime | None = None) -> PriceInfo:
     try:
         bs = [b for b in bars(symbol, source) if b.complete]
@@ -354,7 +369,7 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
         lim = Limits.from_row(lim_row)
         st, _ = account_state(user_id, acct, now)
         source = feed.default_source()
-        px = price_info(inst.symbol, source, now)
+        px = live_price_info(inst.symbol, source, now)
         if px.last is None:
             raise PaperError(f"no {source} price for {inst.symbol} right now")
         long = side == "buy"
@@ -429,7 +444,7 @@ def approve(user_id: str, order_id: str, override: bool = False, reason: str = "
             raise PaperError("a risk override is for the simulator only: confirmed tickets go to MT5 demo, which needs a "
                              "PASS. Switch them back to Paper to override")
         st, _ = account_state(user_id, acct, now)
-        px = price_info(p["symbol"], p["source"], now)
+        px = live_price_info(p["symbol"], p["source"], now)
         v = check(OrderRequest(resolve(p["symbol"]), p["side"], float(p["lots"]), float(p["limit"]), float(p["stop"]),
                                float(p["target"]) if p.get("target") is not None else None),
                   Limits.from_row(lim_row), st, now, px, COSTS).to_dict()
