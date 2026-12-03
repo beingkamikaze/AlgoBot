@@ -280,7 +280,8 @@ def idea_now(idea: dict, limits_row: dict | None, last: float | None, age_second
         return round(reward / risk, 2) if risk > 0 and reward > 0 else None
 
     out = {"price": round(last, 2), "price_age_seconds": round(age_seconds) if age_seconds is not None else None,
-           "entry": entry, "reward_risk": rr(entry), "reward_risk_seen": rr(ref), "max_entry": cap,
+           "entry": entry, "reward_risk": rr(entry), "reward_risk_seen": rr(ref + QUOTES.half if long else ref - QUOTES.half),
+           "max_entry": cap,
            "worth_it": entry <= cap if long else entry >= cap, "min_reward_risk": IDEA_MIN_REWARD_RISK}
     if out["worth_it"]:
         limit = min(inst.round_price(entry + entry_buffer(), up=True), cap) if long else \

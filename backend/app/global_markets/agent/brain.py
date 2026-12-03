@@ -16,9 +16,11 @@ import json
 from app.ai.client import chat_json, strict_object
 from app.ai.grounding import ungrounded
 from app.config import get_settings
+from app.global_markets.costs import DEFAULT_SPREAD
 
 SETUPS = ["breakout", "pullback", "reversal", "range edge", "other"]
 MIN_REWARD_RISK = 1.5
+HALF_SPREAD = DEFAULT_SPREAD / 2    # the agent's reward to risk is measured from the ask (buy) or bid (sell)
 # numbers that name how the facts were measured, not prices: "last 12 bars", "EMA 20 / 50", "RSI 14", "5m / 15m / 1h"
 DEFINITIONS = {"recent_bars": 12, "ema": [20, 50], "rsi": 14, "atr": 14, "timeframes": ["1m", "5m", "15m", "1h"],
                "timeframe_minutes": [1, 5, 15, 60]}
@@ -33,7 +35,10 @@ Rules:
 - Use only the facts given. Every number you write must appear in the facts, except the stop and target you choose.
 - Put the stop where the idea is proven wrong, beyond a level from the facts, between 1 and 3 typical 5-minute moves
   (typical_5m_move) from the last price.
-- The target must be at least 1.5 times as far from the last price as the stop, and reachable before the flat-by time.
+- The target must be at least 1.5 times as far as the stop, both measured from the price a trade would actually fill at:
+  the last price plus half the spread for a buy (the ask), minus half for a sell (the bid). The spread is about $0.60, so
+  half is $0.30. Leave some room above that 1.5: price often moves on while the user reads the idea. The target must also
+  be reachable before the flat-by time.
 - US releases in the facts carry a level. Be careful from 30 minutes before to 15 minutes after a "high" one (CPI, the jobs
   report, a Fed decision): they can jump price past a stop. Mention a "medium" one (PPI, PCE and GDP, retail sales) if it is
   close. A "low" one (weekly jobless claims, ISM surveys, Fed minutes) rarely moves gold much: it is not a reason to pass.
@@ -119,11 +124,14 @@ def reviewer(facts: dict, proposal: dict, call=chat_json) -> dict:
 
 
 def plan(facts: dict, p: dict) -> dict:
-    """The idea's numbers, measured from the last price the agent saw."""
+    """The idea's numbers. `entry` is the last price the agent saw; risk and reward are measured from `fill`, the ask for a
+    buy and the bid for a sell, the price you would actually pay (3 Dec 2026: measured from the middle price, an idea could
+    pass the 1.5 rule and still be past it at the ask the moment it appeared)."""
     price = facts["price"]["last"]
-    risk = abs(price - p["stop"])
-    reward = abs(p["target"] - price)
-    return {"entry": price, "stop": round(p["stop"], 2), "target": round(p["target"], 2), "risk": round(risk, 2),
+    fill = round(price + HALF_SPREAD if p["side"] == "buy" else price - HALF_SPREAD, 2)
+    risk = abs(fill - p["stop"])
+    reward = abs(p["target"] - fill)
+    return {"entry": price, "fill": fill, "stop": round(p["stop"], 2), "target": round(p["target"], 2), "risk": round(risk, 2),
             "reward": round(reward, 2), "reward_risk": round(reward / risk, 2) if risk else None}
 
 
@@ -148,7 +156,8 @@ def rule_check(facts: dict, p: dict) -> list[str]:
         elif n["risk"] > hi * atr:
             bad.append(f"the stop is {n['risk']:.2f} away, more than {hi:g} typical 5-minute moves ({atr:.2f})")
     if n["reward_risk"] is not None and n["reward_risk"] < MIN_REWARD_RISK:
-        bad.append(f"reward is only {n['reward_risk']:.2f} times the risk; at least {MIN_REWARD_RISK:g} is needed")
+        bad.append(f"reward is only {n['reward_risk']:.2f} times the risk from the {'ask' if long else 'bid'} "
+                   f"({n['fill']:.2f}); at least {MIN_REWARD_RISK:g} is needed")
     # the "wrong if" as a price code can watch (3 Dec 2026): between the price and the stop, and from the facts
     level = float(p.get("wrong_if_level") or 0)
     if not level:

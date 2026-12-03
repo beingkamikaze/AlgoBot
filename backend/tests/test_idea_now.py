@@ -22,7 +22,7 @@ def test_the_most_you_can_pay_keeps_the_agent_s_own_floor():
 def test_the_screenshot_idea_still_pays_at_the_price_seen_and_not_two_dollars_later():
     seen = paper.idea_now(IDEA, {"max_loss_per_trade": 20}, 3664.52, 10)
     assert seen["max_entry"] == 3665.88 and seen["worth_it"] and seen["entry"] == 3664.82
-    assert seen["reward_risk_seen"] == 2.07 and seen["limit"] <= 3665.88 and seen["lots"] > 0
+    assert seen["reward_risk_seen"] == 1.93 and seen["limit"] <= 3665.88 and seen["lots"] > 0   # at the ask, not the mid
     late = paper.idea_now(IDEA, {"max_loss_per_trade": 20}, 3667.00, 10)
     assert not late["worth_it"] and late["reward_risk"] == round((3676.80 - 3667.30) / (3667.30 - 3658.60), 2)
     assert "limit" not in late                                            # nothing to take

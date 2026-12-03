@@ -137,8 +137,8 @@ def test_a_good_idea_is_reviewed_and_lives_for_ten_minutes(fdb):
     assert model.calls == ["global_agent_strategist", "global_agent_reviewer"]
     assert (idea["kind"], idea["state"], idea["side"], idea["stop"], idea["target"]) == ("trade", "new", "buy", 3998.9, 4010.9)
     assert idea["expires_at"].startswith("2026-11-03T08:40")
-    assert idea["proposal"]["plan"] == {"entry": 4002.9, "stop": 3998.9, "target": 4010.9, "risk": 4.0, "reward": 8.0,
-                                        "reward_risk": 2.0}
+    assert idea["proposal"]["plan"] == {"entry": 4002.9, "fill": 4003.2, "stop": 3998.9, "target": 4010.9, "risk": 4.3, "reward": 7.7,
+                                        "reward_risk": 1.79}
     assert idea["review"]["by"] == "reviewer" and idea["facts"]["price"]["last"] == 4002.9
     assert desk.expire(NOW + dt.timedelta(minutes=11)) == 1
 
@@ -147,7 +147,7 @@ def test_the_rules_veto_bad_stops_thin_rewards_and_made_up_numbers_without_askin
     f = snapshot.build(NOW, market(NOW), source="spot", headlines=[])
     assert brain.rule_check(f, buy(4002.9, stop_off=-1)) == ["for a buy the stop must be below the price and the target above it"]
     assert "inside ordinary noise" in brain.rule_check(f, buy(4002.9, stop_off=0.5, target_off=2))[0]
-    assert "reward is only 1.00" in brain.rule_check(f, buy(4002.9, stop_off=4, target_off=4))[0]
+    assert "reward is only 0.86 times the risk from the ask (4003.20)" in brain.rule_check(f, buy(4002.9, stop_off=4, target_off=4))[0]
     made_up = buy(4002.9, why=["Gold usually bounces from 4321.5"])
     assert "not in the facts: 4321.5" in brain.rule_check(f, made_up)[0]
     model = FakeModel(strategist=made_up)

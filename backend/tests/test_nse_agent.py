@@ -329,6 +329,8 @@ def test_outcomes_target_stop_and_the_15_15_exit_after_costs():
 
 def test_score_fills_finished_ideas_and_the_record_groups_them(fdb, live_idea):
     bars = five_minute(dt.datetime(2026, 12, 3, 15, 30, tzinfo=IST))
+    for r in fdb.tables["nse_agent_ideas"]:       # the fake database stamps the real clock; after 15:15 IST that broke this
+        r["created_at"] = NOW.isoformat()
     assert desk.score(NOW + dt.timedelta(hours=6), bars_for=lambda u: bars) == 1
     r = desk.record({live_idea["id"]})
     assert r["all"]["judged"] == 1 and r["you_took"]["judged"] == 1 and r["by_underlying"]["NIFTY"]["judged"] == 1
