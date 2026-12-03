@@ -379,8 +379,12 @@ def ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
         raise AgentError(f"price has moved {moved:+.2f} since the idea ({px.last:.2f} now against {ref:.2f}), more than "
                          f"{MAX_DRIFT_R:g} of its {risk:.2f} risk: the idea no longer fits")
     why = "; ".join((idea.get("proposal") or {}).get("why") or [])[:300]
-    return paper.propose(user_id, symbol=idea["symbol"], side=idea["side"], stop=stop, target=float(idea["target"]),
-                         why=why, now=now, idea=idea)
+    target = float(idea["target"])
+    try:     # capped where the target still pays 1.5 times the risk, on the agent's own levels (3 Dec 2026)
+        return paper.propose(user_id, symbol=idea["symbol"], side=idea["side"], stop=stop, target=target, why=why, now=now,
+                             idea=idea, cap=paper.max_entry(idea["side"], stop, target, brain.MIN_REWARD_RISK))
+    except paper.PaperError as e:
+        raise AgentError(str(e))
 
 
 # ---------------------------------------------------------------- scorekeeper

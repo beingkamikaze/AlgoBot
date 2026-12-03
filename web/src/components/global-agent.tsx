@@ -30,7 +30,36 @@ function Outcome({ o }: { o: AgentIdea["outcome"] }) {
   );
 }
 
-function IdeaCard({ idea, now, onTicket }: { idea: AgentIdea; now: number; onTicket: (i: AgentIdea) => Promise<void> }) {
+/** A live idea if entered at the price right now, on the agent's own stop and target (backend `paper.idea_now`). */
+type IdeaNow = {
+  price: number; price_age_seconds: number | null; entry: number; reward_risk: number | null; reward_risk_seen: number | null;
+  max_entry: number; worth_it: boolean; min_reward_risk: number; limit?: number; lots?: number; loss_at_stop?: number; gain_at_target?: number;
+};
+
+function EnterNow({ n, side }: { n: IdeaNow; side: string }) {
+  const ask = side === "buy" ? "ask" : "bid";
+  const most = side === "buy" ? "the most you can pay" : "the least you can sell at";
+  return (
+    <div className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line px-3 py-2 text-[12.5px] ${n.worth_it ? "" : "bg-warn/5"}`}>
+      <span className="text-muted">If you enter now: <span className="num text-fg">{ask} {px(n.entry)}</span>
+        {n.price_age_seconds != null && <span className="text-2xs text-subtle"> ({n.price_age_seconds}s old)</span>}</span>
+      <span className="text-muted">reward : risk <span className={`num font-semibold ${n.worth_it ? "text-fg" : "text-warn"}`}>{n.reward_risk ?? "–"}</span>
+        {n.reward_risk_seen != null && <span className="text-2xs text-subtle"> (was {n.reward_risk_seen})</span>}</span>
+      <span className="text-muted">{most}: <span className="num text-fg">{px(n.max_entry)}</span></span>
+      {n.worth_it && n.lots ? (
+        <span className="text-muted">{n.lots} lots · lose <span className="num font-semibold text-down">${n.loss_at_stop?.toFixed(2)}</span> /
+          make <span className="num font-semibold text-up">${n.gain_at_target?.toFixed(2)}</span> at a {px(n.limit!)} limit</span>
+      ) : null}
+      <span className={`basis-full text-2xs ${n.worth_it ? "text-subtle" : "text-warn"}`}>
+        {n.worth_it
+          ? `Still worth it on the agent's own stop and target. The ticket's limit stops at ${px(n.max_entry)}, so a late fill never pays less than ${n.min_reward_risk} times the risk.`
+          : `No longer worth it: past ${px(n.max_entry)} the target pays less than ${n.min_reward_risk} times the risk to the agent's stop. Wait for a dip back, or for a new idea.`}
+      </span>
+    </div>
+  );
+}
+
+function IdeaCard({ idea, now, enterNow, onTicket }: { idea: AgentIdea; now: number; enterNow?: IdeaNow | null; onTicket: (i: AgentIdea) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const p = idea.proposal;
   const live = idea.state === "new" && !!idea.expires_at && new Date(idea.expires_at).getTime() > now;
@@ -67,7 +96,7 @@ function IdeaCard({ idea, now, onTicket }: { idea: AgentIdea; now: number; onTic
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line px-3 py-2 text-[12.5px]">
           {idea.estimate.lots > 0 ? (
             <>
-              <span className="text-muted">If taken now: <span className="num text-fg">{idea.estimate.lots} lots</span></span>
+              <span className="text-muted">At the price seen: <span className="num text-fg">{idea.estimate.lots} lots</span></span>
               <span className="text-muted">lose <span className="num font-semibold text-down">${idea.estimate.loss_at_stop?.toFixed(2)}</span> at the stop</span>
               <span className="text-muted">make <span className="num font-semibold text-up">${idea.estimate.gain_at_target?.toFixed(2)}</span> at the target</span>
               <span className="text-2xs text-subtle">after costs, sized from your ${idea.estimate.max_loss_limit} max loss; the ticket prices it again</span>
@@ -76,6 +105,7 @@ function IdeaCard({ idea, now, onTicket }: { idea: AgentIdea; now: number; onTic
           {idea.estimate.window_note && <span className="basis-full text-2xs text-warn">Asian session: {idea.estimate.window_note}.</span>}
         </div>
       )}
+      {live && enterNow && idea.side && <EnterNow n={enterNow} side={idea.side} />}
       <div className="space-y-2 px-3 py-2.5 text-[12.5px]">
         <p className="text-xs text-muted">Looked because: {idea.triggers.join("; ")}</p>
         <ul className="list-disc space-y-0.5 pl-4 text-fg">{p.why.map((w) => <li key={w}>{w}</li>)}</ul>
@@ -93,11 +123,11 @@ function IdeaCard({ idea, now, onTicket }: { idea: AgentIdea; now: number; onTic
       </div>
       {idea.state !== "vetoed" && (
         <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
-          <button className="btn btn-primary" disabled={!live || busy || !!idea.your_ticket}
+          <button className="btn btn-primary" disabled={!live || busy || !!idea.your_ticket || enterNow?.worth_it === false}
             onClick={async () => { setBusy(true); await onTicket(idea); setBusy(false); }}>
             {busy ? "Making ticket…" : idea.your_ticket ? "Ticket made" : "Make paper ticket"}
           </button>
-          <span className="text-xs text-muted">Priced now and sized by the risk check. You still confirm it.</span>
+          <span className="text-xs text-muted">Priced now, with the limit no further than the agent&apos;s levels allow, and sized by the risk check. You still confirm it.</span>
         </div>
       )}
     </div>
@@ -168,12 +198,14 @@ export function GlobalAgentView() {
   // a cheap check every 5 s reloads the page as soon as the agent stores a look (it used to wait for a 20-second reload),
   // and a new trade idea chimes and marks the tab, so the minutes after it appears are not spent unnoticed (3 Dec 2026)
   const lastSeen = useRef<string | null>(null);
+  const [ideasNow, setIdeasNow] = useState<Record<string, IdeaNow | null>>({});
   useEffect(() => {
     if (!session) return;
     load();
     const full = setInterval(load, 30_000);
     const quick = setInterval(() => {
-      api<{ latest: { id: string; kind: string; state: string } | null }>("/global/agent/latest").then(({ latest }) => {
+      api<{ latest: { id: string; kind: string; state: string } | null; now?: Record<string, IdeaNow | null> }>("/global/agent/latest").then(({ latest, now: n }) => {
+        setIdeasNow(n ?? {});
         if (!latest) return;
         const first = lastSeen.current === null;
         if (latest.id === lastSeen.current) return;
@@ -293,7 +325,7 @@ export function GlobalAgentView() {
                 Passing is its normal answer. Each idea lasts {data.idea_minutes} minutes.
               </Empty>
             ) : (
-              <div className="space-y-3">{trades.map((i) => <IdeaCard key={i.id} idea={i} now={now} onTicket={makeTicket} />)}</div>
+              <div className="space-y-3">{trades.map((i) => <IdeaCard key={i.id} idea={i} now={now} enterNow={ideasNow[i.id]} onTicket={makeTicket} />)}</div>
             )}
           </Panel>
           <Panel title={`Passes (${passes.length})`} actions={!!passes.length && (

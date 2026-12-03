@@ -396,7 +396,23 @@ async def agent_latest(user: User = Depends(current_user)) -> dict:
     so a new idea shows within seconds (3 Dec 2026; the page used to reload every 20 seconds)."""
     rows = await _desk(lambda: db().select("global_agent_ideas", columns="id,kind,state,created_at", order="created_at.desc",
                                            limit=1))
-    return {"latest": rows[0] if rows else None}
+    return {"latest": rows[0] if rows else None, "now": await _paper(_ideas_now, user.id)}
+
+
+def _ideas_now(user_id: str) -> dict:
+    """Each live trade idea if entered at the price right now, on the agent's own stop and target (the price the ticket
+    would use). Only while an idea is live, so an idle page costs one small query."""
+    stamp = dt.datetime.now(dt.timezone.utc).isoformat()
+    live = db().select("global_agent_ideas", {"kind": eq("trade"), "state": eq("new"), "expires_at": f"gt.{stamp}"},
+                       columns="id,kind,symbol,side,price_source,ref_price,stop,target")
+    if not live:
+        return {}
+    lim = (db().select("global_limits", {"user_id": eq(user_id)}) or [None])[0]
+    out = {}
+    for i in live:
+        px = paper.price_info(i["symbol"], i["price_source"])
+        out[i["id"]] = paper.idea_now(i, lim, px.last, px.age_seconds)
+    return out
 
 
 @router.get("/agent/ideas/{idea_id}")

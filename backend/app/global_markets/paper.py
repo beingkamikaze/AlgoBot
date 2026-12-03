@@ -253,6 +253,45 @@ def signal_estimate(signal: dict, limits_row: dict | None) -> dict | None:
                           "ref_price": signal["ref_price"], "stop": signal["stop"], "target": round(target, 2)}, limits_row)
 
 
+IDEA_MIN_REWARD_RISK = 1.5      # the agent's own floor (agent/brain.py MIN_REWARD_RISK): an idea's ticket keeps it
+
+
+def max_entry(side: str, stop: float, target: float, min_rr: float = IDEA_MIN_REWARD_RISK) -> float:
+    """The worst entry at which the target still pays `min_rr` times the risk to the stop, with the stop and target left
+    where they are: |target - e| = min_rr * |e - stop|, the same formula for a buy and a sell."""
+    return (target + min_rr * stop) / (1 + min_rr)
+
+
+def idea_now(idea: dict, limits_row: dict | None, last: float | None, age_seconds: float | None = None) -> dict | None:
+    """An agent idea if you entered at the price right now, on the agent's own stop and target (3 Dec 2026, the user's
+    request: not to miss a move over a dollar or two, without the agent thinking again or its levels moving). Every dollar
+    of a late entry comes off the reward and adds to the risk; `max_entry` is the most you can pay before the reward falls
+    under 1.5 times the risk, and an idea's ticket is capped there."""
+    if idea.get("kind") != "trade" or idea.get("stop") is None or idea.get("target") is None or last is None:
+        return None
+    inst, lim = resolve(idea.get("symbol") or "XAUUSD"), Limits.from_row(limits_row or {})
+    long = idea["side"] == "buy"
+    stop, target, ref = float(idea["stop"]), float(idea["target"]), float(idea["ref_price"])
+    entry = round(last + QUOTES.half if long else last - QUOTES.half, 2)          # the ask for a buy, the bid for a sell
+    cap = inst.round_price(max_entry(idea["side"], stop, target), up=not long)
+
+    def rr(e: float) -> float | None:
+        risk, reward = (e - stop, target - e) if long else (stop - e, e - target)
+        return round(reward / risk, 2) if risk > 0 and reward > 0 else None
+
+    out = {"price": round(last, 2), "price_age_seconds": round(age_seconds) if age_seconds is not None else None,
+           "entry": entry, "reward_risk": rr(entry), "reward_risk_seen": rr(ref), "max_entry": cap,
+           "worth_it": entry <= cap if long else entry >= cap, "min_reward_risk": IDEA_MIN_REWARD_RISK}
+    if out["worth_it"]:
+        limit = min(inst.round_price(entry + entry_buffer(), up=True), cap) if long else \
+            max(inst.round_price(entry - entry_buffer(), up=False), cap)
+        lots = max_lots(inst, limit, stop, lim, COSTS)
+        if lots > 0:
+            m = money(inst, lots, limit, stop, target, COSTS)
+            out.update(limit=limit, lots=lots, loss_at_stop=m["loss_at_stop"], gain_at_target=m["gain_at_target"])
+    return out
+
+
 def _waiting_twin(d, user_id: str, params: dict) -> dict | None:
     since = _iso(_now() - dt.timedelta(minutes=TICKET_MINUTES))
     for o in d.select("global_orders", {"user_id": eq(user_id), "state": eq("proposed"), "created_at": f"gte.{since}"}):
@@ -263,8 +302,11 @@ def _waiting_twin(d, user_id: str, params: dict) -> dict | None:
 
 def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float | None = None, lots: float | None = None,
             why: str = "", now: dt.datetime | None = None, target_r: float | None = None, signal: dict | None = None,
-            idea: dict | None = None) -> dict:
+            idea: dict | None = None, cap: float | None = None) -> dict:
     """Make a ticket: price, size and the risk verdict. Nothing is placed until approve().
+
+    `cap` is the most a buy may pay (the least a sell may take): an agent idea's `max_entry`. The limit is never past it,
+    and the ticket is refused when the ask (bid) is already beyond it.
 
     `target_r` sets the target from the ticket's own entry (a strategy's "2R"); `signal` is the live signal it came from;
     `idea` is the gold agent's idea it came from (graded low: untested)."""
@@ -285,6 +327,13 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
             raise PaperError(f"no {source} price for {inst.symbol} right now")
         long = side == "buy"
         limit = inst.round_price(px.last + (QUOTES.half + entry_buffer()) * (1 if long else -1), up=long)
+        if cap is not None:
+            quote = px.last + QUOTES.half if long else px.last - QUOTES.half
+            if (quote > cap) if long else (quote < cap):
+                raise PaperError(f"price has run past the most this idea is worth: the {'ask' if long else 'bid'} is "
+                                 f"{quote:,.2f}, and beyond {cap:,.2f} the target pays less than {IDEA_MIN_REWARD_RISK:g} "
+                                 "times the risk to the agent's stop")
+            limit = min(limit, cap) if long else max(limit, cap)
         stop = inst.round_price(float(stop), up=not long)
         if target_r is not None:
             target = limit + target_r * (limit - stop)
