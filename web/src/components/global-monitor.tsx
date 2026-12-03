@@ -4,7 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { CLOSE_BODY, closeToast, PnlWithAge } from "@/components/global-paper";
+import { CLOSE_BODY, closeToast, ruleBreakToasts, PnlWithAge } from "@/components/global-paper";
 import { PriceChart, type ChartLevel, type ChartMarker } from "@/components/price-chart";
 import { useFeedback } from "@/components/ui/feedback";
 import { IconAlert, IconBell, IconPower, IconRadio } from "@/components/ui/icons";
@@ -125,6 +125,7 @@ export function GlobalMonitor() {
     try {
       const o = await api<GlobalOrder>(`/global/paper/positions/${m.trade.id}/close`, { method: "POST" });
       toast("success", ...closeToast(o, m.trade.symbol));
+      ruleBreakToasts(toast, o);
       await loadOne(m.trade.id);
     } catch (e) { toast("error", "Could not close", (e as Error).message); }
     finally { setClosing(false); }

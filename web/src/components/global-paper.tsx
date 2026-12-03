@@ -10,7 +10,7 @@ import {
   Badge, Empty, HoldButton, Meter, Notice, PageHeader, PageLoading, Panel, RValue, Side, SignInRequired, SkeletonRows, Stat,
   StatStrip, StateBadge, TableWrap, cx, px,
 } from "@/components/ui/kit";
-import { api, type GlobalOrder, type GlobalPaperOverview, type GlobalTrade } from "@/lib/api";
+import { api, type GlobalOrder, type GlobalPaperOverview, type GlobalRulebook, type GlobalTrade, type RuleBreak } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 
 const usd = (n: number | null | undefined) =>
@@ -28,6 +28,13 @@ export function confirmedToast(o: GlobalOrder | null): [string, string] | null {
   if (o?.state === "filled") return [`Filled: ${o.side.toUpperCase()} ${o.lots} lot ${o.symbol}`, `At the live price (${px(o.params.quote)} when you confirmed), within your limit ${px(o.params.limit)}.`];
   if (o?.state === "working") return ["Paper order working", `${o.side.toUpperCase()} ${o.lots} lot ${o.symbol}: price is past your limit ${px(o.params.limit)} (or no fresh price), so it waits for a 1-minute bar to reach it.`];
   return null;
+}
+
+/** One toast per rulebook rule an action broke. Nothing was blocked: the rulebook is counted, not enforced. */
+export function ruleBreakToasts(toast: (tone: "error", title: string, body?: string) => void, o: { rule_breaks?: RuleBreak[] } | null) {
+  for (const b of o?.rule_breaks ?? []) {
+    toast("error", `Rulebook: rule ${b.number} broken`, `${b.text}. ${b.detail}. Breaks since the test began: ${b.total}.`);
+  }
 }
 
 /** What a close did, in one toast: filled now at a price, or waiting for the next bar. */
@@ -74,6 +81,7 @@ const LIMIT_LABEL: Record<string, string> = {
 
 /** The confirm step: the exact order, the risk check's verdict, and the buttons. Nothing is placed before "Confirm". */
 export function Ticket({ order, onDone }: { order: GlobalOrder; onDone: (o: GlobalOrder | null) => void }) {
+  const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -85,7 +93,9 @@ export function Ticket({ order, onDone }: { order: GlobalOrder; onDone: (o: Glob
     setBusy(true);
     setError(null);
     try {
-      onDone(await api<GlobalOrder>(`/global/paper/orders/${order.id}/${what}`, { method: "POST", body: what === "approve" ? { override, reason: note } : undefined }));
+      const out = await api<GlobalOrder>(`/global/paper/orders/${order.id}/${what}`, { method: "POST", body: what === "approve" ? { override, reason: note } : undefined });
+      ruleBreakToasts(toast, out);
+      onDone(out);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -189,6 +199,37 @@ function RoutePanel({ data, onChange }: { data: GlobalPaperOverview; onChange: (
         {!mt5?.configured ? <>MT5 is not set up: run the bridge on Windows and put <code>MT5_BRIDGE_URL</code> and <code>MT5_BRIDGE_TOKEN</code> in <code>backend/.env</code>.</>
           : <>MT5: {mt5.status ?? "not checked yet"}. Demo accounts only. Orders already at MT5 keep being followed whichever you choose.</>}
       </p>
+    </Panel>
+  );
+}
+
+/** How closely the paper rulebook has been followed: counted, never enforced (3 Dec 2026). */
+function RulebookPanel({ refreshKey }: { refreshKey: string }) {
+  const [card, setCard] = useState<GlobalRulebook | null>(null);
+  useEffect(() => { api<GlobalRulebook>("/global/rulebook").then(setCard).catch(() => setCard(null)); }, [refreshKey]);
+  if (!card) return null;
+  const broken = card.rules.reduce((n, r) => n + (r.alerted ? r.count : 0), 0);
+  return (
+    <Panel title="Rulebook" actions={<span className="text-xs text-muted">since {card.since} · {card.confirmed_clean} of {card.confirmed} confirmed trades clean</span>}>
+      <p className="mb-2 text-xs text-muted">{card.note} {broken === 0 ? "No rule broken so far." : `${broken} breaks so far.`}</p>
+      <ul className="divide-y divide-line text-[12.5px]">
+        {card.rules.map((r) => (
+          <li key={r.id} className="flex items-baseline gap-3 py-1.5">
+            <span className="num w-8 text-subtle">#{r.number}</span>
+            <span className="flex-1 text-fg">{r.text}{!r.alerted && <span className="text-2xs text-subtle"> (counted, not alerted)</span>}</span>
+            <span className={cx("num w-16 text-right", r.count ? "text-warn" : "text-subtle")}>{r.count}</span>
+            <span className="num w-20 text-right text-muted">{r.today} today</span>
+          </li>
+        ))}
+      </ul>
+      {card.recent.length > 0 && (
+        <div className="mt-3">
+          <p className="eyebrow mb-1">Latest</p>
+          <ul className="space-y-0.5 text-xs text-muted">
+            {card.recent.slice(0, 5).map((b) => <li key={b.at + b.rule}>{time(b.at)} · rule {b.number}: {b.detail}</li>)}
+          </ul>
+        </div>
+      )}
     </Panel>
   );
 }
@@ -307,6 +348,7 @@ export function GlobalPaper() {
                             const o = await post<GlobalOrder>(`/global/paper/positions/${t.id}/close`);
                             setClosing(null);
                             if (o) toast("success", ...closeToast(o, t.symbol));
+                            ruleBreakToasts(toast, o);
                           }} className="btn btn-sm">{t.closing || closing === t.id ? "Closing…" : "Close"}</button>
                           <a href={`/global/monitor?trade=${t.id}`} className="btn btn-sm ml-1.5">Monitor</a>
                         </td>
@@ -370,6 +412,8 @@ export function GlobalPaper() {
           </Panel>
 
           <GlobalReviews />
+
+          <RulebookPanel refreshKey={`${data?.trades.length}-${recentOrders.length}`} />
 
           <PostmortemPatterns refreshKey={data?.trades.length} />
 
@@ -454,10 +498,11 @@ export function GlobalPaper() {
               <button disabled={!Object.keys(limits).length} className="btn btn-sm btn-primary" onClick={async () => {
                 const body = Object.fromEntries(Object.entries(limits).map(([k, v]) => [k, /^\d{1,2}:\d{2}$/.test(v) ? v : Number(v)]));
                 try {
-                  await api("/global/paper/limits", { method: "PUT", body });
+                  const saved = await api<{ rule_breaks?: RuleBreak[] }>("/global/paper/limits", { method: "PUT", body });
                   setLimits({});
                   await load();
                   toast("success", "Limits saved");
+                  ruleBreakToasts(toast, saved);
                 } catch (e) {
                   toast("error", "Could not save", (e as Error).message);
                 }

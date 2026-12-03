@@ -92,6 +92,8 @@ async def lifespan(app: FastAPI):
         global_scanner.listeners.append(tg.on_signal)  # live strategy signals, with a "Make paper ticket" button
         from app.global_markets import monitor as global_monitor_mod
         global_monitor_mod.listeners.append(tg.on_monitor)    # monitor alerts: a check failing, health getting worse
+        from app.global_markets import rulebook as gold_rulebook
+        gold_rulebook.listeners.append(tg.on_rulebook)        # a gold rulebook rule broken: told at once, never blocked
         telegram = tg.TelegramLoop()
         telegram.start()
     backfill = None

@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from app.auth import User, current_user
 from app.config import get_settings
 from app.db import DBError, db, eq
-from app.global_markets import indicators, journal, macro, news, news_tags, paper, research, scanner, schedule
+from app.global_markets import indicators, journal, macro, news, news_tags, paper, research, rulebook, scanner, schedule
 from app.global_markets.agent import desk
 from app.global_markets.clock import IST, day_window, market_status
 from app.global_markets.costs import spread_by_hour
@@ -263,6 +263,12 @@ async def trade_notes(trade_id: str, body: Notes, user: User = Depends(current_u
         return await _paper(journal.save_notes, user.id, trade_id, body.notes)
     except ValueError as e:
         raise _journal_error(e)
+
+
+@router.get("/rulebook")
+async def rulebook_card(user: User = Depends(current_user)) -> dict:
+    """How closely the paper rulebook has been followed: breaks per rule, the latest ones, and ideas you skipped."""
+    return await _paper(rulebook.scorecard, user.id)
 
 
 @router.get("/journal/patterns")

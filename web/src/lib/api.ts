@@ -123,7 +123,17 @@ export type GlobalVerdict = {
   numbers: { units?: number; value?: number; risk_per_unit?: number; max_loss?: number; costs_at_stop?: number; reward_risk?: number; gain_at_target?: number };
 };
 
+/** A gold rulebook rule broken by an action (counted and told, never blocked). */
+export type RuleBreak = { rule: string; number: number; text: string; detail: string; total: number; at: string };
+
+export type GlobalRulebook = {
+  since: string; confirmed: number; confirmed_clean: number; note: string;
+  rules: { id: string; number: number; text: string; count: number; today: number; alerted: boolean }[];
+  recent: RuleBreak[];
+};
+
 export type GlobalOrder = {
+  rule_breaks?: RuleBreak[];
   id: string; symbol: string; side: "buy" | "sell"; lots: number; leg: "entry" | "exit"; trade_id: string | null;
   state: "proposed" | "working" | "filled" | "expired" | "rejected" | "cancelled";
   params: {

@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass
 
 from app.db import db, eq
-from app.global_markets import journal, macro, news, signals
+from app.global_markets import journal, macro, news, rulebook, signals
 from app.global_markets import paper_sim as sim
 from app.global_markets.clock import IST, day_window, market_status, session_bounds, trading_day
 from app.global_markets.costs import DEFAULT_SPREAD, CostModel
@@ -434,7 +434,16 @@ def approve(user_id: str, order_id: str, override: bool = False, reason: str = "
             d.update("global_orders", {"id": eq(order_id)}, {"params": p})
             _open_trade(d, {**out[0], "params": p}, p, fill, q, now)
             out = d.select("global_orders", {"id": eq(order_id)})
-        return out[0]
+        return {**out[0], "rule_breaks": _counted(rulebook.on_confirm, user_id, {**out[0], "params": p}, now)}
+
+
+def _counted(fn, *args) -> list[dict]:
+    """Rulebook breaks for an action that already happened; a failure here never undoes or blocks it."""
+    try:
+        return fn(*args)
+    except Exception as e:  # noqa: BLE001
+        log.warning("rulebook check failed: %s", e)
+        return []
 
 
 def cancel(user_id: str, order_id: str) -> dict:
@@ -492,7 +501,7 @@ def close_position(user_id: str, trade_id: str, reason: str = "manual", now: dt.
                                           "filled": "now at the live price" if fill else "at the next 1-minute bar's open"})
         if fill is not None:
             _close(d, t, fill.fill, dict(t["entry_context"] or {}))
-        return o
+        return {**o, "rule_breaks": _counted(rulebook.on_close, user_id, trade_id, reason, now)}
 
 
 @dataclass(frozen=True)
@@ -822,7 +831,7 @@ def update_limits(user_id: str, values: dict) -> dict:
         raise PaperError("flat-by must be between 01:00 and 16:30 New York (the market closes at 17:00)")
     out = db().update("global_limits", {"user_id": eq(user_id)}, {**values, "updated_at": _iso(_now())})
     audit(user_id, "update_limits", values)
-    return out[0]
+    return {**out[0], "rule_breaks": _counted(rulebook.on_limits, user_id, values)}
 
 
 # ---------------------------------------------------------------- background loop

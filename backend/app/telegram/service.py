@@ -386,6 +386,16 @@ def on_monitor(user_id: str, alert: dict) -> None:
         _outbox.put((chat, text, None))
 
 
+def on_rulebook(user_id: str, brk: dict) -> None:
+    """You broke a rule of the gold paper rulebook: said once, plainly, with the running count. Nothing was blocked."""
+    if not configured():
+        return
+    text = (f"📕 <b>Rulebook: rule {brk['number']} broken</b> ({esc(brk['text'])})\n{esc(brk.get('detail') or '')}\n"
+            f"Breaks since the test began: {brk.get('total')}.")
+    for chat in _chats(user_id):
+        _outbox.put((chat, text, None))
+
+
 def send_test(user_id: str) -> None:
     chats = _chats(user_id)
     if not chats:
