@@ -713,6 +713,40 @@ def _entry_now(p: dict, now: dt.datetime) -> tuple[sim.Fill, sim.Quotes, float] 
     return sim.Fill(int(now.timestamp()), round(price, 2), "entry", round(bid - price, 2)), q, quote.price
 
 
+def _entry_live(p: dict, placed: int, now: dt.datetime) -> sim.Fill | None:
+    """A working spot entry filled on the live price, checked on every pass of the loop (about every 10 seconds), as a broker
+    fills on any tick: GoldAPI's stream (it runs while an order is working) or Twelve Data's latest price. Only a price seen
+    after you confirmed and at most QUOTE_MAX_AGE old. A limit fills at the ask (bid for a sell) plus slippage, never worse
+    than the limit; a stop fills once the ask reaches its trigger, never past the most the idea is worth. 3 Dec 2026: a
+    buy-limit missed a dip in the very minute it was confirmed, since 1-minute bars cannot say when inside the minute the
+    low came."""
+    quote = feed.stream_quote()
+    if quote is None:
+        try:
+            quote = feed.watch_quote(p["symbol"])
+        except Exception:  # noqa: BLE001 - the bars still fill it
+            quote = None
+    if quote is None or quote.at < placed or now.timestamp() - quote.at > QUOTE_MAX_AGE:
+        return None
+    q = sim.Quotes(float(p.get("spread") or QUOTES.spread), float(p.get("slippage") or QUOTES.slippage))
+    long = p["side"] == "buy"
+    side_px = quote.price + q.half if long else quote.price - q.half          # the ask for a buy, the bid for a sell
+    if p.get("type") == "STOP":
+        trig = float(p["trigger"])
+        if (side_px < trig) if long else (side_px > trig):
+            return None
+        price = side_px + q.slippage if long else side_px - q.slippage
+        cap = p.get("max_fill")
+        if cap is not None and ((price > cap) if long else (price < cap)):
+            return None
+        return sim.Fill(int(quote.at), round(price, 2), "entry", q.slippage)
+    limit = float(p["limit"])
+    if (side_px > limit) if long else (side_px < limit):
+        return None
+    price = min(side_px + q.slippage, limit) if long else max(side_px - q.slippage, limit)
+    return sim.Fill(int(quote.at), round(price, 2), "entry", round(abs(price - side_px), 2))
+
+
 def tick(now: dt.datetime | None = None) -> dict:
     """One pass: expire old tickets, fill or expire working orders, then manage open trades. Fetches prices only when
     there is something to watch, so Twelve Data's daily allowance is not spent on an idle account."""
@@ -781,6 +815,8 @@ def tick(now: dt.datetime | None = None) -> dict:
             if fill is not None and fill.reason == "beyond cap":
                 fill, why = None, (f"price jumped to {fill.price:,.2f}, past the most this idea is worth "
                                    f"({float(p['max_fill']):,.2f})")
+            if fill is None and why is None and p.get("source") == "spot" and now.timestamp() < min(end_t, placed + life):
+                fill = _entry_live(p, placed, now)
             if fill is None:
                 why = why or sim.entry_expired(placed, bs, life, end_t)
                 if why is None and now.timestamp() - placed > life + STALE_EXIT_SECONDS:

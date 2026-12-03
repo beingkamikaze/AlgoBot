@@ -85,3 +85,39 @@ def test_the_scorekeeper_judges_a_planned_idea_only_once_price_reached_it():
     run = quiet[:5] + [bar(14, 5, 4002, 4006, 4001.5, 4005.5)] + [bar(14, 6 + i, 4006 + 3 * i, 4008 + 3 * i, 4005 + 3 * i, 4007 + 3 * i) for i in range(10)]
     o = desk.outcome(row, run, made + dt.timedelta(hours=2))
     assert o["reason"] == "target" and o["r"] == round((4025.0 - (4005.0 + 0.1)) / 7.0, 2)
+
+
+def test_a_working_order_fills_on_the_live_price_between_bars_but_never_on_one_from_before_you_confirmed(world, monkeypatch):
+    """3 Dec 2026: a buy-limit at 3,722.06 missed a dip to 3,721.35 that came in the very minute it was confirmed."""
+    from app.global_markets.data import feed
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    o = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4025, planned={"type": "limit", "price": 3998.0})
+    mkt.now = at(14, 0, 30)
+    assert paper.approve("u1", o["id"])["state"] == "working"
+    before = feed.Quote(3997.0, at(14, 0, 20).timestamp(), "test")                 # a dip seen before the confirm: ignored
+    monkeypatch.setattr(feed, "stream_quote", lambda: before)
+    mkt.now = at(14, 0, 32)
+    assert paper.tick()["filled"] == 0
+    dip = feed.Quote(3997.5, at(14, 0, 40).timestamp(), "test")                   # ask 3997.80, after the confirm: fills
+    monkeypatch.setattr(feed, "stream_quote", lambda: dip)
+    mkt.now = at(14, 0, 45)
+    assert paper.tick()["filled"] == 1
+    t = fdb.tables["global_trades"][0]
+    assert t["entry"] == round(3997.8 + 0.1, 2)                                   # the ask plus slippage, within the limit
+
+
+def test_a_working_stop_fills_on_the_live_price_once_it_reaches_the_trigger(world, monkeypatch):
+    from app.global_markets.data import feed
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    o = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3998, target=4025, cap=4008.0,
+                      planned={"type": "stop", "price": 4005.0})
+    mkt.now = at(14, 0, 30)
+    paper.approve("u1", o["id"])
+    monkeypatch.setattr(feed, "stream_quote", lambda: feed.Quote(4004.0, at(14, 0, 40).timestamp(), "test"))
+    mkt.now = at(14, 0, 45)
+    assert paper.tick()["filled"] == 0                                            # ask 4004.30: not there yet
+    monkeypatch.setattr(feed, "stream_quote", lambda: feed.Quote(4005.0, at(14, 0, 50).timestamp(), "test"))
+    mkt.now = at(14, 0, 55)
+    assert paper.tick()["filled"] == 1 and fdb.tables["global_trades"][0]["entry"] == round(4005.3 + 0.1, 2)
