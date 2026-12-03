@@ -239,8 +239,25 @@ def test_outcomes_count_costs_and_take_the_stop_first():
     assert desk.outcome(idea, both_ways, made)["reason"] == "stop"
     assert desk.outcome(idea, [_bar(made, 4000, 4001, 3999, 4000)], made) is None         # still running
     flat = dt.datetime(2026, 11, 3, 18, 0, tzinfo=UTC)                                   # 13:00 New York
-    o = desk.outcome(idea, [_bar(flat, 4002, 4003, 4001, 4002)], flat + dt.timedelta(minutes=5))
+    quiet = [_bar(made + dt.timedelta(minutes=i), 4002, 4003, 4001, 4002)
+             for i in range(int((flat - made).total_seconds() // 60) + 1)]
+    o = desk.outcome(idea, quiet, flat + dt.timedelta(minutes=5))
     assert o["reason"] == "flat-by" and o["exit"] == 4001.6
+
+
+def test_an_idea_whose_own_minutes_are_missing_is_not_judged():
+    """26 Nov 2026: the bars had a hole from the idea to three days later, and the first bar found was taken as the flat-by
+    exit: +12.24R for an idea whose target was +1.6R. A hole now means "no prices"; an old idea is judged on 5m bars."""
+    made = NOW
+    idea = {"created_at": made.isoformat(), "side": "buy", "ref_price": 4000.0, "stop": 3996.0, "target": 4008.0}
+    later = made + dt.timedelta(days=3)
+    o = desk.outcome(idea, [_bar(later, 4080, 4081, 4079, 4080)], later + dt.timedelta(minutes=5))
+    assert o["status"] == "no prices"
+    holed = [_bar(made, 4000, 4001, 3999, 4000), _bar(made + dt.timedelta(hours=2), 4001, 4002, 4000, 4001)]
+    assert desk.outcome(idea, holed, made + dt.timedelta(hours=3))["status"] == "no prices"
+    five = [_bar(made + dt.timedelta(minutes=5 * i), 4000, 4001 + 2 * i, 3999.5, 4000 + 2 * i) for i in range(6)]
+    o = desk.outcome(idea, five, made + dt.timedelta(minutes=40), bar_seconds=300)
+    assert o["reason"] == "target"
 
 
 def test_the_record_groups_ideas_by_what_the_checks_said_and_what_you_did(fdb):

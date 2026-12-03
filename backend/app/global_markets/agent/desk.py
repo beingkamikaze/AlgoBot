@@ -392,9 +392,16 @@ def ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
 
 # ---------------------------------------------------------------- scorekeeper
 
-def outcome(idea: dict, bars: list, now: dt.datetime) -> dict | None:
+START_GAP = 10 * 60      # the first bar must start this soon after the idea, or its first minutes are missing
+MAX_GAP = 75 * 60        # bars further apart than this (more than gold's one-hour daily break) leave a hole: not judged
+
+
+def outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int = 60) -> dict | None:
     """What the idea would have done if taken at its price when it was made: the stop, the target or the flat-by exit, with
-    the same assumed spread and slippage as paper trading. None while it is still running."""
+    the same assumed spread and slippage as paper trading. None while it is still running.
+
+    Only on bars that cover the idea's whole life (3 Dec 2026): a 26 Nov idea was scored +12.24R because its own minutes
+    were missing and the first bar found, three days later, was taken as its flat-by exit. A hole now means "no prices"."""
     made = dt.datetime.fromisoformat(idea["created_at"])
     flat = ((idea.get("facts") or {}).get("window") or {}).get("flat_by_ny")      # the flat-by the agent planned for
     w = day_window(trading_day(made), TradingWindow(flat_by=dt.time.fromisoformat(flat)) if flat else TradingWindow())
@@ -406,10 +413,19 @@ def outcome(idea: dict, bars: list, now: dt.datetime) -> dict | None:
     entry = ref + (HALF_SPREAD + SLIPPAGE) * (1 if long else -1)
     sign = 1 if long else -1
     exit_px = reason = at = None
+    prev_t = None
+    hole = {"status": "no prices", "note": "the bars have a gap during the idea's life, so it cannot be judged"}
     for b in bars:
-        if not b.complete or b.t < made.timestamp():
+        if not b.complete or b.t + bar_seconds <= made.timestamp():
             continue
-        if b.t + 60 > w.flat_by.timestamp():
+        if prev_t is None and b.t - made.timestamp() > START_GAP:
+            return hole
+        if prev_t is not None and b.t - prev_t > MAX_GAP:
+            return hole
+        prev_t = b.t
+        if b.t + bar_seconds > w.flat_by.timestamp():
+            if b.t - w.flat_by.timestamp() > MAX_GAP:
+                return hole
             exit_px, reason, at = b.o - sign * (HALF_SPREAD + SLIPPAGE), "flat-by", b.t
             break
         lo, hi = (b.l - HALF_SPREAD, b.h - HALF_SPREAD) if long else (b.l + HALF_SPREAD, b.h + HALF_SPREAD)
@@ -435,11 +451,18 @@ def score(now: dt.datetime | None = None, bars_for=None) -> int:
     rows = [r for r in d.select(TABLE, {"kind": eq("trade"), "outcome": "is.null"}) if r.get("stop") is not None]
     done = 0
     cache: dict = {}
+    get = bars_for or (lambda s, tf="1m": feed.series(SYMBOL, tf, s).bars)
     for r in rows:
         src = r["price_source"]
         if src not in cache:
-            cache[src] = (bars_for or (lambda s: feed.series(SYMBOL, "1m", s).bars))(src)
+            cache[src] = get(src)
         o = outcome(r, cache[src], now)
+        if o is not None and o.get("status") == "no prices" and bars_for is None:
+            # 1-minute bars reach back only about three days: an older idea is judged on 5-minute bars (stop first when a
+            # bar touches both, as always)
+            if (src, "5m") not in cache:
+                cache[(src, "5m")] = get(src, "5m")
+            o = outcome(r, cache[(src, "5m")], now, bar_seconds=300)
         if o is not None:
             d.update(TABLE, {"id": eq(r["id"])}, {"outcome": o})
             done += 1
