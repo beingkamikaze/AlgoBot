@@ -121,3 +121,12 @@ def test_a_working_stop_fills_on_the_live_price_once_it_reaches_the_trigger(worl
     monkeypatch.setattr(feed, "stream_quote", lambda: feed.Quote(4005.0, at(14, 0, 50).timestamp(), "test"))
     mkt.now = at(14, 0, 55)
     assert paper.tick()["filled"] == 1 and fdb.tables["global_trades"][0]["entry"] == round(4005.3 + 0.1, 2)
+
+
+def test_a_breakout_stop_must_sit_a_quarter_typical_move_beyond_the_level_it_breaks():
+    """3 Dec 2026: a buy-stop $0.61 above the day's high (3,755.59) filled on a bare touch, then nearly stopped out."""
+    facts = {"price": {"last": 4000.0}, "typical_5m_move": 4.0, "levels": {"asia_low": 3999.0, "today_high": 4004.5}}
+    thin = brain.rule_check(facts, idea(price=4005.0))                 # 0.50 above today's high; needs 1.00
+    assert any("only 0.50 above today's high (4004.5)" in x for x in thin)
+    assert brain.rule_check(facts, idea(price=4005.6)) == []           # 1.10 beyond: fine
+    assert brain.rule_check({**facts, "levels": {"asia_low": 3999.0, "today_high": 4008.0}}, idea()) == []  # below it: not breaking it

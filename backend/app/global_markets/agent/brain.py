@@ -22,6 +22,7 @@ SETUPS = ["breakout", "pullback", "reversal", "range edge", "other"]
 ENTRIES = ["now", "stop", "limit"]     # "stop" / "limit": an entry planned ahead, taken only if price gets there (3 Dec 2026)
 PLANNED_ATR = (0.25, 3.0)             # how far a planned entry may be from the last price, in typical 5-minute moves
 PLANNED_MINUTES = 60                  # how long a planned entry waits
+BREAK_BUFFER_ATR = 0.25               # a stop entry sits at least this many typical moves beyond the high / low it breaks
 MIN_REWARD_RISK = 1.5
 HALF_SPREAD = DEFAULT_SPREAD / 2    # the agent's reward to risk is measured from the ask (buy) or bid (sell)
 # numbers that name how the facts were measured, not prices: "last 12 bars", "EMA 20 / 50", "RSI 14", "5m / 15m / 1h"
@@ -71,7 +72,8 @@ Rules:
   "limit" means buy only if price dips to entry_price (sell only if it rises to it), to enter on a pullback. entry_price
   must be between a quarter of a typical 5-minute move and 3 typical moves from the last price, and the stop, the target,
   the 1.5 reward to risk and the wrong-if price are then measured from entry_price, not from the last price. A planned
-  entry waits up to 60 minutes and is never taken if price does not get there.
+  entry waits up to 60 minutes and is never taken if price does not get there. A "stop" entry that breaks a high (a low for
+  a sell) must sit at least a quarter of a typical 5-minute move beyond it, so a bare touch of the old level does not fill.
 - You never choose the size and never place orders. Code sizes every trade from the user's max loss, and the user decides.
 - Write for someone who is not an expert: short plain sentences, and explain any trading word you use.
 
@@ -154,6 +156,26 @@ def plan(facts: dict, p: dict) -> dict:
     return out
 
 
+LEVEL_NAMES = {"today_high": "today's high", "today_low": "today's low", "asia_high": "the Asian high", "asia_low": "the Asian low",
+               "yesterday_high": "yesterday's high", "yesterday_low": "yesterday's low", "yesterday_close": "yesterday's close"}
+
+
+def _broken_level(facts: dict, trigger: float, long: bool, buffer: float) -> tuple[str, float] | None:
+    """The key level a stop entry breaks too narrowly: one at or just behind the trigger, less than `buffer` away (a high or
+    close for a buy-stop, a low or close for a sell-stop), from facts.levels and the 15-minute swing levels."""
+    lv = facts.get("levels") or {}
+    pts = {LEVEL_NAMES.get(k, k.replace("_", " ")): v for k, v in lv.items()
+           if isinstance(v, (int, float)) and (("high" in k or "close" in k) if long else ("low" in k or "close" in k))}
+    pat = facts.get("patterns") or {}
+    for k in ("nearest_swing_high", "nearest_swing_low"):
+        v = pat.get(k)
+        v = v.get("price") if isinstance(v, dict) else v
+        if isinstance(v, (int, float)) and (k.endswith("high") == long):
+            pts[k.replace("_", " ")] = v
+    close = [(n, float(v)) for n, v in pts.items() if 0 <= ((trigger - v) if long else (v - trigger)) < buffer]
+    return min(close, key=lambda x: abs(trigger - x[1])) if close else None
+
+
 def entry_of(facts: dict, p: dict) -> tuple[str, float]:
     """("now", last price), or a planned entry ("stop" / "limit", its price). Ideas before 3 Dec 2026 are all "now"."""
     kind = p.get("entry") or "now"
@@ -178,6 +200,14 @@ def rule_check(facts: dict, p: dict) -> list[str]:
         if (price <= last) if up else (price >= last):
             return [f"a {side} {kind} entry must be {'above' if up else 'below'} the last price ({last:g})"]
         atr = facts.get("typical_5m_move")
+        if kind == "stop" and atr:
+            # 3 Dec 2026: a buy-stop $0.61 above the day's high filled on a bare touch, then nearly stopped out on a false break
+            near = _broken_level(facts, price, long, BREAK_BUFFER_ATR * atr)
+            if near:
+                name, lvl = near
+                bad.append(f"the {side}-stop at {price:g} is only {abs(price - lvl):.2f} {'above' if long else 'below'} "
+                           f"{name} ({lvl:g}); a breakout entry must be at least {BREAK_BUFFER_ATR:g} typical 5-minute moves "
+                           f"({BREAK_BUFFER_ATR * atr:.2f}) beyond the level it breaks")
         if atr and not (PLANNED_ATR[0] * atr <= abs(price - last) <= PLANNED_ATR[1] * atr):
             bad.append(f"the planned entry is {abs(price - last):.2f} from the last price; it must be {PLANNED_ATR[0]:g} to "
                        f"{PLANNED_ATR[1]:g} typical 5-minute moves ({atr:.2f}) away")
