@@ -38,8 +38,19 @@ def fp(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:10]
 
 
+_only: list[str] = []         # set by a process that must use its own keys and no others (the autopilot, 3 Dec 2026)
+
+
+def use_only(own: list[str]) -> None:
+    """From now on this process uses only these keys: the shared keys are never spent here, whatever a caller passes."""
+    _only[:] = [k for i, k in enumerate(own) if k and k not in own[:i]]
+
+
 def keys(primary: str | None = None) -> list[str]:
-    """The keys to use in turn: TWELVEDATA_API_KEY (or the one given), then TWELVEDATA_EXTRA_KEYS."""
+    """The keys to use in turn: TWELVEDATA_API_KEY (or the one given), then TWELVEDATA_EXTRA_KEYS; or only this process's
+    own keys after `use_only`."""
+    if _only:
+        return list(_only)
     from app.config import get_settings
     s = get_settings()
     first = primary or s.twelvedata_api_key

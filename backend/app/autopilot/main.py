@@ -20,16 +20,21 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 logging.getLogger("httpx").setLevel(logging.WARNING)        # one line per database request every 5 s would fill the log
 pilot: worker.Autopilot | None = None
 SETUP: dict = {}
+PRICES: dict = {}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global pilot
     SETUP.update(await run_in_threadpool(worker.setup))
+    PRICES.update(worker.use_own_keys())          # before anything prices: its own keys, never the backend's
     pilot = worker.Autopilot()
+    stream = worker.start_stream(pilot)
     pilot.start()
     yield
     pilot.stop()
+    if stream:
+        stream.stop()
 
 
 app = FastAPI(title="TradingBot gold autopilot (paper)", lifespan=lifespan)
@@ -51,8 +56,15 @@ def _status() -> dict:
         "setup": SETUP, "account": ov["account"], "positions": ov["positions"], "orders": ov["orders"],
         "closed_trades": len(trades), "net_usd": net, "net_inr": round(net * config.INR_PER_USD),
         "wins": sum(1 for t in trades if (t.get("net_pnl") or 0) > 0), "total_r": round(sum(rs), 2),
-        "decisions_since_start": count, "decisions": decisions[:30], "trades": trades[:30],
+        "prices": _prices(), "decisions_since_start": count, "decisions": decisions[:30], "trades": trades[:30],
     }
+
+
+def _prices() -> dict:
+    from app.global_markets.data import goldstream, twelvedata
+    st = goldstream.stream
+    return {**PRICES, "twelvedata_calls": twelvedata.calls_by_key(),
+            "goldapi": st.status() if st else None}
 
 
 @app.get("/status")
@@ -98,6 +110,9 @@ leverage 1:{config.leverage():g} (margin only, no margin calls). Refreshes every
 <p><span class="k">Capital <b>${a['capital']:,.2f}</b></span><span class="k">Net <b>${s['net_usd']:+,.2f}</b>
 (Rs {s['net_inr']:+,})</span><span class="k">Closed <b>{s['closed_trades']}</b> ({s['wins']} won)</span>
 <span class="k">Total <b>{s['total_r']:+.2f}R</b></span><span class="k">Today <b>${a['realized_today']:+,.2f}</b></span></p>
+<p class="m">Prices: Twelve Data {e(s['prices'].get('twelvedata', ''))}
+({', '.join(f"{c['calls']} calls today" + (' (out)' if c['out'] else '') for c in s['prices']['twelvedata_calls']) or 'no key'})
+· GoldAPI {e(s['prices'].get('goldapi') and s['prices']['goldapi'].get('status') or 'not set up')}</p>
 <p class="m">Last pass {e(str(s['last_pass'])[11:19])} UTC{(' · error: ' + e(s['error'])) if s['error'] else ''}</p>
 <h3>Open</h3><ul>{pos}</ul>
 <h3>What it did with each idea</h3><table><tr><th>When (UTC)</th><th>Side</th><th>After the idea</th><th>Result</th>

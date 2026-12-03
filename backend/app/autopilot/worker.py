@@ -3,7 +3,13 @@ one it has not handled: makes the ticket exactly as you would (desk.ticket: pric
 sized by the risk check) and confirms it, never with the override. A refused or blocked idea is recorded and not retried.
 
 It never calls a model: the ideas come from the one gold agent in the main backend. Fills, stops, targets and the flat-by
-are done by the main backend's paper loop, as for every paper order."""
+are done by the main backend's paper loop, as for every paper order.
+
+Prices (3 Dec 2026, the user's choice): with AUTOPILOT_TWELVEDATA_API_KEY set it prices tickets with its own Twelve Data key and
+never the backend's, and with AUTOPILOT_GOLDAPI_WS_KEY it has its own GoldAPI stream as the backup. It needs a price only for the
+seconds it takes to make and confirm a ticket, so the stream runs only when an idea is waiting and its own Twelve Data key is out
+of credits today; the idea then waits up to STREAM_WAIT seconds for the stream. At 22:09 IST on 3 Dec its only source was the
+shared Twelve Data key, which had run out, and it priced a ticket at the last stored bar, 16 hours old (the risk check blocked it)."""
 
 from __future__ import annotations
 
@@ -19,6 +25,8 @@ from app.db import eq
 
 log = logging.getLogger("autopilot")
 EVERY = 5.0
+STREAM_WAIT = 90.0          # seconds an idea waits for the autopilot's own GoldAPI stream when its Twelve Data key is out
+STREAM_WANTED = 300.0       # how long a waiting idea keeps asking for the stream
 CONTROL = config.FILE.with_name("autopilot_control.json")
 
 
@@ -54,11 +62,37 @@ def setup() -> dict:
     return {"user_id": uid, "capital_usd": config.capital_usd(), "leverage": config.leverage(), "limits": config.LIMITS}
 
 
+def use_own_keys() -> dict:
+    """This process's price keys: its own when set, so the backend's credits and tokens are never spent here."""
+    from app.config import get_settings
+    from app.global_markets.data import twelvedata
+    key = get_settings().autopilot_twelvedata_api_key
+    if key:
+        twelvedata.use_only([key])
+    return {"twelvedata": "own key" if key else "shared with the backend",
+            "goldapi": "own key" if get_settings().autopilot_goldapi_ws_key else "none"}
+
+
+def start_stream(pilot: "Autopilot"):
+    """The autopilot's own GoldAPI stream (its own key and token count), wanted only while an idea waits for a price."""
+    from app.config import get_settings
+    from app.global_markets.data import goldstream, twelvedata
+    key = get_settings().autopilot_goldapi_ws_key
+    if not key:
+        return None
+    budget = goldstream.TokenBudget(goldstream.STATE_FILE.with_name(f"goldapi_tokens_{twelvedata.fp(key)}.json"))
+    st = goldstream.stream = goldstream.GoldStream(key, budget=budget, wanted=pilot.wants_stream)
+    st.start()
+    return st
+
+
 class Autopilot:
     def __init__(self):
         self.started = _now()
         self.decisions: collections.deque = collections.deque(maxlen=100)
         self.handled: set[str] = set()
+        self.waiting: dict[str, float] = {}           # idea id -> when it began waiting for the GoldAPI stream
+        self.stream_wanted_until = 0.0
         self.last_pass: str | None = None
         self.error: str | None = None
         self._stop = threading.Event()
@@ -84,6 +118,22 @@ class Autopilot:
             self.last_pass = _now().isoformat()
             self._stop.wait(EVERY)
 
+    def wants_stream(self) -> bool:
+        return time.time() < self.stream_wanted_until
+
+    def _wait_for_stream(self, idea_id: str, now: dt.datetime) -> bool:
+        """True while this idea should wait for the GoldAPI stream: the stream is set up but has no fresh price, the
+        autopilot's Twelve Data key is out today, and the idea has waited less than STREAM_WAIT."""
+        from app.global_markets.data import goldstream, twelvedata
+        st = goldstream.stream
+        if st is None or st.quote() is not None or not twelvedata.out_of_credits(now):
+            return False
+        first = self.waiting.setdefault(idea_id, now.timestamp())
+        if now.timestamp() - first >= STREAM_WAIT:
+            return False
+        self.stream_wanted_until = time.time() + STREAM_WANTED
+        return True
+
     def step(self, now: dt.datetime | None = None) -> list[dict]:
         """One pass: every open idea not yet handled gets a ticket and a confirm. Returns what it did."""
         from app.global_markets import paper
@@ -100,6 +150,9 @@ class Autopilot:
         for i in ideas:
             if i["id"] in self.handled or i["id"] in mine:
                 continue
+            if self._wait_for_stream(i["id"], now):
+                continue                                                  # handled on a later pass, with a live price
+            self.waiting.pop(i["id"], None)
             self.handled.add(i["id"])
             row = {"at": now.isoformat(), "idea_id": i["id"], "side": i["side"], "idea_at": i["created_at"],
                    "seen": i["ref_price"], "seconds_after_idea": round((now - dt.datetime.fromisoformat(i["created_at"])).total_seconds())}

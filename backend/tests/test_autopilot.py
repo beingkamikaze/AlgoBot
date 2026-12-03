@@ -73,3 +73,50 @@ def test_the_autopilot_process_loads_no_model_client_and_no_loops():
             "print([m for m in ('app.ai.client', 'app.main', 'app.telegram.service') if m in sys.modules])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "[]"
+
+
+def test_own_twelvedata_key_replaces_the_shared_ones(monkeypatch):
+    """3 Dec 2026: with AUTOPILOT_TWELVEDATA_API_KEY the autopilot spends only its own key, whatever a caller passes."""
+    from app.config import get_settings
+    from app.global_markets.data import twelvedata
+    monkeypatch.setattr(twelvedata, "_only", [])
+    s = get_settings()
+    monkeypatch.setattr(s, "twelvedata_api_key", "shared-main")
+    monkeypatch.setattr(s, "twelvedata_extra_keys", "shared-extra")
+    monkeypatch.setattr(s, "autopilot_twelvedata_api_key", "pilot-own")
+    monkeypatch.setattr(s, "autopilot_goldapi_ws_key", "")
+    assert twelvedata.keys() == ["shared-main", "shared-extra"]
+    assert worker.use_own_keys() == {"twelvedata": "own key", "goldapi": "none"}
+    assert twelvedata.keys() == ["pilot-own"] and twelvedata.keys("shared-main") == ["pilot-own"]
+
+
+class _Stream:
+    def __init__(self, live=None):
+        self.live = live
+
+    def quote(self):
+        return self.live
+
+
+def test_an_idea_waits_for_the_stream_only_while_twelve_data_is_out(setup, monkeypatch):
+    from app.global_markets.data import goldstream, twelvedata
+    pilot, calls = setup
+    out = {"v": True}
+    monkeypatch.setattr(twelvedata, "out_of_credits", lambda now=None: out["v"])
+    monkeypatch.setattr(goldstream, "stream", _Stream())
+    assert pilot.step(NOW) == [] and calls["ticket"] == []                # no price yet: the ideas wait, and ask for the stream
+    assert pilot.wants_stream()
+    monkeypatch.setattr(goldstream, "stream", _Stream({"mid": 3760.0}))  # the stream is live: now they are handled
+    assert [r["result"] for r in pilot.step(NOW + dt.timedelta(seconds=10))] == ["working", "refused"]
+
+
+def test_an_idea_does_not_wait_forever_or_when_twelve_data_has_credits(setup, monkeypatch):
+    from app.global_markets.data import goldstream, twelvedata
+    pilot, _ = setup
+    monkeypatch.setattr(goldstream, "stream", _Stream())
+    out = {"v": False}
+    monkeypatch.setattr(twelvedata, "out_of_credits", lambda now=None: out["v"])
+    assert not pilot._wait_for_stream("x", NOW)                          # Twelve Data has credits: no wait
+    out["v"] = True
+    assert pilot._wait_for_stream("y", NOW)
+    assert not pilot._wait_for_stream("y", NOW + dt.timedelta(seconds=worker.STREAM_WAIT))   # waited long enough: go ahead

@@ -310,6 +310,10 @@ def test_twelvedata_error_answer():
 
 
 def test_twelvedata_stops_at_the_daily_allowance(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "twelvedata_extra_keys", "")     # the real backend/.env may list more keys
+    monkeypatch.setattr(twelvedata, "_only", [])
+    monkeypatch.setattr(twelvedata, "_out", {"day": None, "keys": set()})
     monkeypatch.setattr(twelvedata, "_calls", {"day": dt.datetime.now(dt.timezone.utc).date(),
                                                "counts": {twelvedata.fp("a-key"): twelvedata.DAILY_CALLS}})
     def never(*a, **k):

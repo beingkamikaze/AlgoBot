@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     goldapi_ws_key: str = ""                  # GoldAPI.io WebSocket key (dashboard): live gold every ~2 s on the free plan
     goldapi_extra_keys: str = ""              # more GoldAPI WebSocket keys, comma-separated, each with its own token count
     telegram_bot_token: str = ""
+    # the gold autopilot's own keys (3 Dec 2026, the user's choice), read only by its process on port 8200, so it never spends
+    # the backend's Twelve Data credits or GoldAPI tokens and the backend never spends its own. Empty: it shares the main keys.
+    autopilot_twelvedata_api_key: str = ""
+    autopilot_goldapi_ws_key: str = ""
 
     # MT5 (demo only until live gold trading is cleared): the bridge runs on the Windows machine next to the MT5 terminal
     # (backend/app/global_markets/mt5/bridge.py). The token is the bridge's BRIDGE_TOKEN; nothing here places orders yet.

@@ -22,7 +22,8 @@ place orders.
 A fourth exception, the user's choice on 3 Dec 2026: the gold paper autopilot (`backend/app/autopilot/`, its own process on
 port 8200, launchd service `autopilot`). Code, not an agent, confirms every open gold agent idea on its own paper account (a
 Supabase user made for it, id in `backend/data/autopilot.json`): Rs 20,000 at Rs 85/$, 1:100 leverage modelled as margin only,
-its own limits, never the override. It makes no model calls (it reads the main agent's ideas), runs no paper loop (the main
+its own limits, never the override. Prices: its own `AUTOPILOT_TWELVEDATA_API_KEY` (never the backend's keys) and, as the
+backup only while an idea waits and that key is out, its own GoldAPI stream (`AUTOPILOT_GOLDAPI_WS_KEY`). It makes no model calls (it reads the main agent's ideas), runs no paper loop (the main
 backend fills its orders) and never trades MT5 or real money.
 
 ## Run and test
