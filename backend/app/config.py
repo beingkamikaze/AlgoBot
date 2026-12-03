@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     azure_openai_api_version: str = "2025-01-01-preview"
     openai_model: str = "gpt-5"
     openai_embedding_model: str = "text-embedding-3-small"
-    llm_daily_token_cap: int = 400_000        # all model calls together, per day
+    llm_daily_token_cap: int = 1_200_000      # all model calls together, per day (400,000 until 3 Dec 2026: the gold and NSE agents together need about 1M on a full day)
 
     # TradingView webhooks: accept alerts only from TradingView's four addresses (set false only to test locally)
     webhook_require_tradingview_ip: bool = True
