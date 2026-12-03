@@ -381,7 +381,18 @@ def ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
     if risk and abs(moved) > MAX_DRIFT_R * risk:
         raise AgentError(f"price has moved {moved:+.2f} since the idea ({px.last:.2f} now against {ref:.2f}), more than "
                          f"{MAX_DRIFT_R:g} of its {risk:.2f} risk: the idea no longer fits")
-    why = "; ".join((idea.get("proposal") or {}).get("why") or [])[:300]
+    prop = idea.get("proposal") or {}
+    failed = paper.idea_failed({**idea, "wrong_if_level": prop.get("wrong_if_level")}, paper.bars(idea["symbol"], idea["price_source"]),
+                               feed.series(SYMBOL, "5m", idea["price_source"]).bars)
+    if failed:
+        raise AgentError(f"this idea has already failed: {failed}")
+    typical = (idea.get("facts") or {}).get("typical_5m_move")
+    ask = px.last + paper.QUOTES.half if idea["side"] == "buy" else px.last - paper.QUOTES.half
+    if typical and abs(ask - stop) < paper.IDEA_MIN_STOP_TYPICAL * float(typical):
+        raise AgentError(f"price is only {abs(ask - stop):.2f} from the stop, inside ordinary noise (the agent's own nearest "
+                         f"stop is {paper.IDEA_MIN_STOP_TYPICAL:g} of a typical 5-minute move, "
+                         f"{paper.IDEA_MIN_STOP_TYPICAL * float(typical):.2f})")
+    why = "; ".join(prop.get("why") or [])[:300]
     target = float(idea["target"])
     try:     # capped where the target still pays 1.5 times the risk, on the agent's own levels (3 Dec 2026)
         return paper.propose(user_id, symbol=idea["symbol"], side=idea["side"], stop=stop, target=target, why=why, now=now,

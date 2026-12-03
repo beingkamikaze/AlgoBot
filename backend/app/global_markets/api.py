@@ -410,14 +410,17 @@ def _ideas_now(user_id: str) -> dict:
     would use). Only while an idea is live, so an idle page costs one small query."""
     stamp = dt.datetime.now(dt.timezone.utc).isoformat()
     live = db().select("global_agent_ideas", {"kind": eq("trade"), "state": eq("new"), "expires_at": f"gt.{stamp}"},
-                       columns="id,kind,symbol,side,price_source,ref_price,stop,target")
+                       columns="id,kind,symbol,side,price_source,ref_price,stop,target,created_at,"
+                               "wrong_if_level:proposal->wrong_if_level,typical:facts->typical_5m_move")
     if not live:
         return {}
     lim = (db().select("global_limits", {"user_id": eq(user_id)}) or [None])[0]
     out = {}
     for i in live:
         px = paper.price_info(i["symbol"], i["price_source"])
-        out[i["id"]] = paper.idea_now(i, lim, px.last, px.age_seconds)
+        out[i["id"]] = paper.idea_now(i, lim, px.last, px.age_seconds, bars=paper.bars(i["symbol"], i["price_source"]),
+                                      m5=feed.series(i["symbol"], "5m", i["price_source"]).bars,
+                                      typical=float(i["typical"]) if i.get("typical") else None)
     return out
 
 

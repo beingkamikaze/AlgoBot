@@ -262,7 +262,30 @@ def max_entry(side: str, stop: float, target: float, min_rr: float = IDEA_MIN_RE
     return (target + min_rr * stop) / (1 + min_rr)
 
 
-def idea_now(idea: dict, limits_row: dict | None, last: float | None, age_seconds: float | None = None) -> dict | None:
+IDEA_MIN_STOP_TYPICAL = 0.8      # the agent's own nearest stop (agent/brain.py STOP_ATR[0]), in typical 5-minute moves
+
+
+def idea_failed(idea: dict, bars: list | None = None, m5: list | None = None) -> str | None:
+    """Why an idea has already failed since it appeared, or None: its stop was reached (on the bid for a buy, the ask for a
+    sell, as a paper stop is), or a 5-minute close went beyond its "wrong if" price. Closed bars only."""
+    made = dt.datetime.fromisoformat(idea["created_at"]).timestamp() if idea.get("created_at") else None
+    if made is None:
+        return None
+    long, stop = idea["side"] == "buy", float(idea["stop"])
+    for b in bars or []:
+        if b.complete and b.t + 60 > made and ((b.l - QUOTES.half <= stop) if long else (b.h + QUOTES.half >= stop)):
+            return f"its stop was reached at {dt.datetime.fromtimestamp(b.t, IST).strftime('%H:%M')} IST"
+    level = idea.get("wrong_if_level")
+    if level:
+        for b in m5 or []:
+            if b.complete and b.t + 300 > made and ((b.c < float(level)) if long else (b.c > float(level))):
+                at = dt.datetime.fromtimestamp(b.t + 300, IST).strftime("%H:%M")
+                return f"a 5-minute close ({b.c:,.2f} at {at} IST) went {'below' if long else 'above'} its wrong-if price {float(level):,.2f}"
+    return None
+
+
+def idea_now(idea: dict, limits_row: dict | None, last: float | None, age_seconds: float | None = None, *,
+             bars: list | None = None, m5: list | None = None, typical: float | None = None) -> dict | None:
     """An agent idea if you entered at the price right now, on the agent's own stop and target (3 Dec 2026, the user's
     request: not to miss a move over a dollar or two, without the agent thinking again or its levels moving). Every dollar
     of a late entry comes off the reward and adds to the risk; `max_entry` is the most you can pay before the reward falls
@@ -283,6 +306,14 @@ def idea_now(idea: dict, limits_row: dict | None, last: float | None, age_second
            "entry": entry, "reward_risk": rr(entry), "reward_risk_seen": rr(ref + QUOTES.half if long else ref - QUOTES.half),
            "max_entry": cap,
            "worth_it": entry <= cap if long else entry >= cap, "min_reward_risk": IDEA_MIN_REWARD_RISK}
+    # 3 Dec 2026: an idea stopped out at 15:58 still showed "worth it" (reward 8.55 times a $3.65 risk) a minute later
+    failed = idea_failed(idea, bars, m5)
+    risk_now = (entry - stop) if long else (stop - entry)
+    near = typical is not None and risk_now < IDEA_MIN_STOP_TYPICAL * typical
+    out.update(failed=failed, too_close=bool(near and not failed), stop_distance=round(risk_now, 2),
+               min_stop_distance=round(IDEA_MIN_STOP_TYPICAL * typical, 2) if typical else None)
+    if failed or near:
+        out["worth_it"] = False
     if out["worth_it"]:
         limit = min(inst.round_price(entry + entry_buffer(), up=True), cap) if long else \
             max(inst.round_price(entry - entry_buffer(), up=False), cap)

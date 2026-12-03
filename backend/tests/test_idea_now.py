@@ -44,3 +44,29 @@ def test_an_idea_ticket_is_capped_and_refused_once_price_runs_past_it(world):
     assert paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4020, cap=4002.0)["params"]["limit"] == 4000.6
     with pytest.raises(paper.PaperError, match="run past the most this idea is worth"):
         paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4021, cap=4000.2)
+
+
+def _b(t, o, h, lo, c):
+    from app.market.models import Bar
+    return Bar(int(t.timestamp()), o, h, lo, c, 0, True)
+
+
+def test_an_idea_that_already_failed_or_sits_on_its_stop_is_not_worth_taking():
+    """3 Dec 2026: the 15:56 buy (stop 3713.60) was stopped at 15:58, yet a minute later the line said "worth it": reward
+    8.55 times a $3.65 risk at a 3,717.25 limit."""
+    import datetime as dt
+    assert paper.IDEA_MIN_STOP_TYPICAL == brain.STOP_ATR[0]
+    made = dt.datetime(2026, 12, 3, 10, 26, 55, tzinfo=dt.timezone.utc)
+    idea = {"kind": "trade", "symbol": "XAUUSD", "side": "buy", "ref_price": 3722.79, "stop": 3713.60, "target": 3738.90,
+            "created_at": made.isoformat(), "wrong_if_level": 3714.34}
+    m = lambda h, mi: dt.datetime(2026, 12, 3, h, mi, tzinfo=dt.timezone.utc)          # noqa: E731
+    bars = [_b(m(10, 27), 3720.0, 3720.0, 3714.52, 3715.23), _b(m(10, 28), 3716.73, 3716.73, 3713.61, 3713.93),
+            _b(m(10, 29), 3714.74, 3716.09, 3714.74, 3715.95)]
+    n = paper.idea_now(idea, None, 3715.95, 10, bars=bars, typical=8.25)
+    assert not n["worth_it"] and "stop was reached at 15:58" in n["failed"] and "limit" not in n
+    before = paper.idea_now(idea, None, 3715.95, 10, bars=bars[:1], typical=8.25)    # not stopped yet, but $2.65 from it
+    assert before["failed"] is None and before["too_close"] and not before["worth_it"] and before["min_stop_distance"] == 6.6
+    fine = paper.idea_now(idea, None, 3722.0, 10, bars=bars[:1], typical=8.25)
+    assert fine["worth_it"] and not fine["too_close"]
+    m5 = [_b(m(10, 25), 3720.0, 3721.0, 3713.9, 3714.0)]                          # a 5m close below 3714.34, after the idea
+    assert "wrong-if price 3,714.34" in paper.idea_failed(idea, [], m5)

@@ -34,6 +34,7 @@ function Outcome({ o }: { o: AgentIdea["outcome"] }) {
 type IdeaNow = {
   price: number; price_age_seconds: number | null; entry: number; reward_risk: number | null; reward_risk_seen: number | null;
   max_entry: number; worth_it: boolean; min_reward_risk: number; limit?: number; lots?: number; loss_at_stop?: number; gain_at_target?: number;
+  failed?: string | null; too_close?: boolean; stop_distance?: number; min_stop_distance?: number | null;
 };
 
 function EnterNow({ n, side }: { n: IdeaNow; side: string }) {
@@ -51,9 +52,13 @@ function EnterNow({ n, side }: { n: IdeaNow; side: string }) {
           make <span className="num font-semibold text-up">${n.gain_at_target?.toFixed(2)}</span> at a {px(n.limit!)} limit</span>
       ) : null}
       <span className={`basis-full text-2xs ${n.worth_it ? "text-subtle" : "text-warn"}`}>
-        {n.worth_it
-          ? `Still worth it on the agent's own stop and target. The ticket's limit stops at ${px(n.max_entry)}, so a late fill never pays less than ${n.min_reward_risk} times the risk.`
-          : `No longer worth it: past ${px(n.max_entry)} the target pays less than ${n.min_reward_risk} times the risk to the agent's stop. Wait for a dip back, or for a new idea.`}
+        {n.failed
+          ? `Already failed: ${n.failed}. The idea is over; wait for a new one.`
+          : n.too_close
+            ? `Too close to the stop: ${px(n.stop_distance ?? 0)} away, inside ordinary noise (the agent's own nearest stop is ${px(n.min_stop_distance ?? 0)}). The big reward : risk here is only because the risk is tiny.`
+            : n.worth_it
+              ? `Still worth it on the agent's own stop and target. The ticket's limit stops at ${px(n.max_entry)}, so a late fill never pays less than ${n.min_reward_risk} times the risk.`
+              : `No longer worth it: past ${px(n.max_entry)} the target pays less than ${n.min_reward_risk} times the risk to the agent's stop. Wait for a dip back, or for a new idea.`}
       </span>
     </div>
   );
