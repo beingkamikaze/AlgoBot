@@ -357,3 +357,25 @@ def test_chain_facts_do_not_invent_an_open_interest_change_when_the_chain_has_no
     assert f["put_call_ratio"] == 3.0
     c.rows[24050.0]["PE"].chg_oi, c.rows[24050.0]["CE"].chg_oi = 900, 100
     assert "puts added faster" in snapshot.chain_facts(c, NOW)["oi_change_near_money"]["reading"]
+
+
+def test_the_price_is_the_index_now_not_the_last_5_minute_close(monkeypatch):
+    """3 Dec 2026: a BANKNIFTY idea used a 5-minute close 279 s old and appeared 94 points behind the market."""
+    bars, _ = data(NOW)
+    b = bars["NIFTY"]
+    m = snapshot.market(NOW, "NIFTY", b, source="kite", last_price=12345.6, last_price_at=NOW.timestamp() - 3)
+    assert m["price"]["last"] == 12345.6 and m["price"]["age_seconds"] == 3 and m["price"]["source"] == "kite, live quote"
+    assert m["price"]["bar_age_seconds"] >= 0 and m["price"]["last_5m_close"] != 12345.6
+    old = snapshot.market(NOW, "NIFTY", b, source="kite")
+    assert old["price"]["last"] == old["price"]["last_5m_close"] and old["price"]["age_seconds"] == old["price"]["bar_age_seconds"]
+
+
+def test_the_now_price_is_a_tick_then_kite_s_quote_and_never_yahoo(monkeypatch):
+    from app.market import feed
+    from app.market.models import Quote
+    monkeypatch.setattr(feed, "live_price", lambda u: None)
+    monkeypatch.setattr(feed, "quotes", lambda s: [Quote(s[0], 25601.5, 25500.0, 0.4, 1_000)])
+    assert desk._now_price("NIFTY", delayed=False) == (25601.5, 1_000.0)
+    assert desk._now_price("NIFTY", delayed=True) == (None, None)           # Yahoo is delayed: keep the bar close, say its age
+    monkeypatch.setattr(feed, "live_price", lambda u: 25602.0)
+    assert desk._now_price("NIFTY", delayed=False)[0] == 25602.0

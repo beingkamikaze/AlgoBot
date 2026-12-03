@@ -147,7 +147,8 @@ def chain_facts(c, now: dt.datetime) -> dict | None:
 
 
 def market(now: dt.datetime, underlying: str, bars_by_tf: dict[str, list[Bar]], *, source: str,
-           fut_m5: list[Bar] | None = None, chain: dict | None = None, last_price: float | None = None) -> dict | None:
+           fut_m5: list[Bar] | None = None, chain: dict | None = None, last_price: float | None = None,
+           last_price_at: float | None = None) -> dict | None:
     """The facts for one underlying, or None when there are no closed 5-minute bars today."""
     m5 = closed(bars_by_tf.get("5m", []), "5m", now)
     day = now.astimezone(IST).date()
@@ -156,21 +157,25 @@ def market(now: dt.datetime, underlying: str, bars_by_tf: dict[str, list[Bar]], 
     last = m5[-1]
     last_close_t = last.t + 300
     price = last_price if last_price is not None else last.c
+    bar_age = max(0, int(now.timestamp()) - last_close_t)
+    # the price right now (a tick or Kite's quote) when there is one; the last 5-minute close was up to 5 minutes old, which
+    # put a BANKNIFTY idea 94 points behind the market on 3 Dec 2026
+    age = max(0, int(now.timestamp() - last_price_at)) if last_price is not None and last_price_at is not None else bar_age
     frames = {tf: trend(closed(bars_by_tf.get(tf, []), tf, now)) for tf in TIMEFRAMES}
     atr5 = (frames.get("5m") or {}).get("atr14")
     if atr5 is None and len(m5) >= 15:
         atr5 = _r(core.atr(np.array([b.h for b in m5]), np.array([b.l for b in m5]), np.array([b.c for b in m5]), 14)[-1])
     facts: dict = {
         "underlying": underlying,
-        "price": {"last": _r(price), "last_5m_close": _r(last.c), "bar_closed_ist": _hm(last_close_t),
-                  "age_seconds": max(0, int(now.timestamp()) - last_close_t), "source": source},
+        "price": {"last": _r(price), "age_seconds": age, "last_5m_close": _r(last.c), "bar_closed_ist": _hm(last_close_t),
+                  "bar_age_seconds": bar_age, "source": source if last_price is None else f"{source}, live quote"},
         "typical_5m_move": atr5,
         "levels": levels(m5, day),
         "trend": {tf: f for tf, f in frames.items() if f},
         "recent_5m_bars": [{"closed_ist": _hm(b.t + 300), "open": _r(b.o), "high": _r(b.h), "low": _r(b.l), "close": _r(b.c)}
                            for b in m5[-RECENT_5M:]],
     }
-    v = vwap(closed(fut_m5 or [], "5m", now), last.c, day)
+    v = vwap(closed(fut_m5 or [], "5m", now), price, day)
     facts["vwap"] = v or {"note": "not available: the index has no volume and the futures bars did not load"}
     if chain:
         facts["options"] = chain

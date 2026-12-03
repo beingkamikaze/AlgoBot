@@ -195,14 +195,35 @@ def gather(now: dt.datetime) -> tuple[dict, dict]:
                 fut = feed.candles(resolve(f"{u}-FUT", now.astimezone(IST).date()).tradingsymbol, "5m", "1d").bars
             except Exception as e:  # noqa: BLE001 - no VWAP this look
                 log.info("nse agent: %s futures bars unavailable: %s", u, e)
+        last, at = _now_price(u, c5.delayed)
         extra[u] = {"source": c5.source, "delayed": c5.delayed, "socket_live": socket_live, "fut_m5": fut, "chain": _chain(u, now),
-                    "last_price": feed.live_price(u)}
+                    "last_price": last, "last_price_at": at}
     return bars, extra
+
+
+def _now_price(u: str, delayed: bool) -> tuple[float | None, float | None]:
+    """The index right now: the last tick while Kite's socket streams it, else Kite's quote call (one call a look). None on
+    delayed (Yahoo) data: the look then uses the last 5-minute close and says how old it is."""
+    import time
+
+    from app.market import feed
+    tick = feed.live_price(u)
+    if tick is not None:
+        return tick, time.time()
+    if delayed:
+        return None, None
+    try:
+        q = feed.quotes([u])
+    except Exception as e:  # noqa: BLE001 - the 5-minute close stands in
+        log.info("nse agent: no %s quote: %s", u, e)
+        return None, None
+    return (q[0].last, float(q[0].as_of or time.time())) if q else (None, None)
 
 
 def facts_for(now: dt.datetime, bars: dict, extra: dict, vix: dict | None, signals: list[dict]) -> dict | None:
     markets = {u: snapshot.market(now, u, bars[u], source=extra[u]["source"], fut_m5=extra[u].get("fut_m5"),
-                                  chain=extra[u].get("chain"), last_price=extra[u].get("last_price"))
+                                  chain=extra[u].get("chain"), last_price=extra[u].get("last_price"),
+                                  last_price_at=extra[u].get("last_price_at"))
                for u in bars}
     return snapshot.build(now, markets, vix=vix, rule_signals=signals, entry_end=ENTRY_END, flat_by=FLAT_BY)
 
@@ -269,7 +290,7 @@ def think(now: dt.datetime | None = None, *, force: bool = False, data: tuple[di
             if force:
                 raise AgentError("there are no closed 5-minute bars today yet")
             return None
-        age = max(m_["price"]["age_seconds"] for m_ in facts["markets"].values())
+        age = max(m_["price"].get("bar_age_seconds", m_["price"]["age_seconds"]) for m_ in facts["markets"].values())
         if age > STALE_PRICE_SECONDS:
             mins = round(age / 60)
             state.update(status=f"waiting: the latest bar is {mins} minutes old (after a sleep or a network drop)")
