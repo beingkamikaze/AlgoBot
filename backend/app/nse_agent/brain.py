@@ -93,7 +93,7 @@ def _dump(x) -> str:
 
 def strategist(facts: dict, call=chat_json) -> dict:
     return call(STRATEGIST, _dump(facts), strategist_schema(sorted(facts["markets"])), name="nse_agent_strategist",
-                purpose="nse_agent", effort="medium", max_tokens=8000)
+                purpose="nse_agent", effort="medium", max_tokens=16_000)    # 8,000 until 3 Dec 2026: a look ran out
 
 
 def reviewer(facts: dict, proposal: dict, call=chat_json) -> dict:

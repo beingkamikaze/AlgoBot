@@ -125,6 +125,9 @@ def chat_json(system: str, user: str, schema: dict, *, name: str, purpose: str, 
     _log(user_id, purpose, model, r.usage, True)
     content = r.choices[0].message.content
     if not content:
+        used = getattr(r.usage, "completion_tokens", None) if r.usage else None
+        if used is not None and used >= max_tokens:
+            raise AIError(f"the model used its whole allowance for this call ({max_tokens:,} tokens) thinking and wrote no answer")
         raise AIError("the model returned nothing (it may have run out of its token budget)")
     try:
         return json.loads(content)

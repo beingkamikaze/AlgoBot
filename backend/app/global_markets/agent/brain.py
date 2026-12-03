@@ -22,6 +22,8 @@ SETUPS = ["breakout", "pullback", "reversal", "range edge", "other"]
 ENTRIES = ["now", "stop", "limit"]     # "stop" / "limit": an entry planned ahead, taken only if price gets there (3 Dec 2026)
 PLANNED_ATR = (0.25, 3.0)             # how far a planned entry may be from the last price, in typical 5-minute moves
 PLANNED_MINUTES = 60                  # how long a planned entry waits
+STRATEGIST_MAX_TOKENS = 16_000        # thinking plus answer per look (8,000 until 3 Dec 2026: a 19:23 look used it all thinking
+                                      # and wrote nothing). Only tokens used are paid for; the daily cap still bounds the total
 BREAK_BUFFER_ATR = 0.25               # a stop entry sits at least this many typical moves beyond the high / low it breaks
 MIN_REWARD_RISK = 1.5
 HALF_SPREAD = DEFAULT_SPREAD / 2    # the agent's reward to risk is measured from the ask (buy) or bid (sell)
@@ -132,7 +134,7 @@ def strategist_effort() -> str:
 
 def strategist(facts: dict, call=chat_json) -> dict:
     return call(STRATEGIST, _dump(facts), STRATEGIST_SCHEMA, name="global_agent_strategist", purpose="global_agent",
-                effort=strategist_effort(), max_tokens=8000)
+                effort=strategist_effort(), max_tokens=STRATEGIST_MAX_TOKENS)
 
 
 def reviewer(facts: dict, proposal: dict, call=chat_json) -> dict:
