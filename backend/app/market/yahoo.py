@@ -32,11 +32,11 @@ class _TTLCache:
     def get(self, key: str, ttl: float):
         with self._lock:
             hit = self._data.get(key)
-        return hit[1] if hit and time.monotonic() - hit[0] < ttl else None
+        return hit[1] if hit and 0 <= time.time() - hit[0] < ttl else None
 
     def put(self, key: str, value: object) -> None:
         with self._lock:
-            self._data[key] = (time.monotonic(), value)
+            self._data[key] = (time.time(), value)  # wall clock: it keeps counting while the Mac sleeps
 
 
 _cache = _TTLCache()

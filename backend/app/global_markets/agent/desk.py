@@ -169,6 +169,7 @@ def _market(symbol: str, source: str) -> dict:
     return {tf: feed.series(symbol, tf, source).bars for tf in ("1m", "5m", "15m", "1h")}
 
 
+STALE_PRICE_SECONDS = 300          # no look (and no look spent) while the latest closed bar is older than this (3 Dec 2026)
 IMPORTANT = ("rose through", "fell through", "a big 5-minute bar", "pulled back", "was rejected at", "a high-level release", "session began", "first look of the trading day")
 
 
@@ -253,6 +254,13 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             state.update(status="waiting: no closed bars yet")
             if force:
                 raise AgentError("there are no closed price bars to look at yet")
+            return None
+        age = (facts.get("price") or {}).get("age_seconds")
+        if age is not None and age > STALE_PRICE_SECONDS:
+            mins = round(age / 60)
+            state.update(status=f"waiting: the latest price is {mins} minutes old (after a sleep or a network drop): no look until fresh prices arrive")
+            if force:
+                raise AgentError(f"the latest price is {mins} minutes old: wait a minute or two for fresh prices, then ask again")
             return None
         if state["last_facts"] is None and not state.get("restored"):
             _restore(now)                     # after a restart: carry on from today's last look, not a fresh "first look"

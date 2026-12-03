@@ -46,7 +46,7 @@ def atr_5m(bars: list[Bar], n: int = ATR_BARS) -> float | None:
 
 
 DAY_OPEN = dt.time(18, 0)        # a gold trading day opens at 18:00 New York the evening before
-COVER_SLACK = 30 * 60           # yesterday's bars must start within this many seconds of its open to count as the whole day
+COVER_SLACK = 30 * 60           # yesterday's bars must start and end within this many seconds of its open and close
 
 
 def _by_day(bars: list[Bar], now: dt.datetime) -> dict[dt.date, list[Bar]]:
@@ -59,9 +59,18 @@ def _by_day(bars: list[Bar], now: dt.datetime) -> dict[dt.date, list[Bar]]:
     return out
 
 
+DAY_CLOSES = (dt.time(17, 0), dt.time(13, 0))   # New York: the usual close, and the early close before some holidays
+
+
 def _covers_day(day: dt.date, rows: list[Bar]) -> bool:
+    """The bars start near the day's 18:00 New York open AND end near its close. On 3 Dec 2026, after a night asleep, the store
+    held only the first hour of 2 Dec, and its high (3,610.79 against a real 3,678.36) was given as yesterday's high."""
+    if not rows:
+        return False
     opened = dt.datetime.combine(day - dt.timedelta(days=1), DAY_OPEN, NEW_YORK).timestamp()
-    return bool(rows) and rows[0].t <= opened + COVER_SLACK
+    last = rows[-1].t + 60
+    closed = any(abs(last - dt.datetime.combine(day, t, NEW_YORK).timestamp()) <= COVER_SLACK for t in DAY_CLOSES)
+    return rows[0].t <= opened + COVER_SLACK and closed
 
 
 def levels(bars: list[Bar], now: dt.datetime, history: list[Bar] | None = None) -> dict:

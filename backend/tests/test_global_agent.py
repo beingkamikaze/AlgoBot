@@ -289,3 +289,12 @@ def test_a_bar_closing_through_a_level_is_a_cross_not_a_rejection():
     prev = _turn_facts(3650.0, [_b("08:50", 3650, 3652, 3649, 3650)], zone=zone)
     cur = _turn_facts(3655.0, [_b("08:50", 3650, 3652, 3649, 3650), _b("08:55", 3651, 3661, 3650, 3655)], zone=zone)
     assert any("rejected at the supply zone (3659.79)" in w for w in snapshot._turns(prev, cur, 3650.0, 3655.0, 8.7))
+
+
+def test_no_look_is_spent_on_stale_prices_after_a_sleep(fdb):
+    later = NOW + dt.timedelta(hours=6)                                # the bars stop at NOW: six hours old
+    model = FakeModel(strategist=buy(4002.9))
+    assert desk.think(later, bars_by_tf=market(NOW), headlines=[], call=model) is None
+    assert "minutes old" in desk.state["status"] and fdb.tables.get("global_agent_ideas", []) == []
+    with pytest.raises(desk.AgentError, match="minutes old"):
+        desk.think(later, force=True, bars_by_tf=market(NOW), headlines=[], call=model)

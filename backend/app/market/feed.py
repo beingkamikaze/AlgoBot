@@ -51,13 +51,13 @@ class _TTL:
     def get(self, key, ttl: float):
         with self.lock:
             hit = self.data.get(key)
-        return hit[1] if hit and time.monotonic() - hit[0] < ttl else None
+        return hit[1] if hit and 0 <= time.time() - hit[0] < ttl else None
 
     def put(self, key, value) -> None:
         with self.lock:
             if len(self.data) > 2000:
                 self.data.clear()
-            self.data[key] = (time.monotonic(), value)
+            self.data[key] = (time.time(), value)  # wall clock: it keeps counting while the Mac sleeps
 
 
 _hist = _TTL()

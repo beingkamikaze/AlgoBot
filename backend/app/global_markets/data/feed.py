@@ -61,13 +61,14 @@ _lock = threading.Lock()
 
 
 def _cached(key: str, ttl: float, make):
-    """One caller refreshes at a time, so a page refreshing twice cannot spend two Twelve Data calls."""
+    """One caller refreshes at a time, so a page refreshing twice cannot spend two Twelve Data calls. Ages are wall-clock time:
+    macOS stops the monotonic clock while the Mac sleeps, so after a night asleep (3 Dec 2026) day-old bars looked fresh."""
     with _lock:
         hit = _cache.get(key)
-        if hit and time.monotonic() - hit[0] < ttl:
+        if hit and 0 <= time.time() - hit[0] < ttl:
             return hit[1]
         value = make()
-        _cache[key] = (time.monotonic(), value)
+        _cache[key] = (time.time(), value)
         return value
 
 

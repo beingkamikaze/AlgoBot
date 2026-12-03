@@ -71,7 +71,7 @@ def _day_bars() -> list[Bar]:
     """Mon 2 Nov (trading day starts Sun 23:00 UTC) and Tue 3 Nov, New York on standard time (London 08:00 = 08:00 UTC)."""
     out = []
     t = dt.datetime(2026, 11, 1, 23, 0, tzinfo=UTC)              # Monday's trading day opens Sunday 18:00 New York
-    while t < dt.datetime(2026, 11, 2, 21, 0, tzinfo=UTC):
+    while t < dt.datetime(2026, 11, 2, 22, 0, tzinfo=UTC):                # to the 17:00 New York close
         p = 3990.0 if t.hour < 8 else 4000.0
         out.append(Bar(int(t.timestamp()), p, p + 1, p - 1, p, 0, True))
         t += dt.timedelta(minutes=1)
@@ -241,3 +241,22 @@ def test_adp_reports_are_on_the_calendar_at_0815_new_york():
     evs = macro.between(dt.datetime(2026, 12, 2, tzinfo=UTC), dt.datetime(2026, 12, 9, tzinfo=UTC))
     adp = [e for e in evs if e.name.startswith("ADP")]
     assert [(e.at.astimezone(macro.NEW_YORK).strftime("%a %H:%M"), e.level) for e in adp] == [("Wed 08:15", "medium"), ("Tue 08:15", "low")]
+
+
+def test_a_yesterday_cut_off_before_its_close_is_left_out():
+    now = dt.datetime(2026, 11, 3, 14, 0, tzinfo=UTC)
+    early = [b for b in _day_bars() if b.t < dt.datetime(2026, 11, 2, 0, 0, tzinfo=UTC).timestamp()]   # only its first hour
+    lv = signals.levels(early, now)
+    assert "yesterday_high" not in lv
+
+
+def test_the_feed_cache_ages_by_the_wall_clock_so_a_sleep_does_not_keep_old_bars(monkeypatch):
+    from app.global_markets.data import feed
+    feed._cache.clear()
+    clock = {"t": 1_000_000.0}
+    monkeypatch.setattr(feed.time, "time", lambda: clock["t"])
+    made = []
+    feed._cached("k", 120, lambda: made.append(1) or len(made))
+    clock["t"] += 28 * 3600                                       # a night asleep: the wall clock moved on
+    assert feed._cached("k", 120, lambda: made.append(1) or len(made)) == 2
+    feed._cache.clear()
