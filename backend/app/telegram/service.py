@@ -151,6 +151,10 @@ def idea_text(idea: dict, estimate: dict | None = None) -> str:
     lines = [f"<b>Gold agent idea: {esc(idea['side']).upper()} XAUUSD</b> ({esc(idea.get('setup') or 'other')})",
              f"Price seen {n.get('entry')} · stop {n.get('stop')} · target {n.get('target')} · reward:risk "
              f"{n.get('reward_risk')} : 1", *_money_line(estimate), "", "<b>Why</b>"]
+    if n.get("entry_type") and n.get("trigger") is not None:          # a planned entry (3 Dec 2026)
+        how = {"stop": "rises to" if idea["side"] == "buy" else "falls to", "limit": "dips to" if idea["side"] == "buy" else "rises to"}
+        lines.insert(2, f"<b>Planned entry:</b> {esc(idea['side'])} only if price {how[n['entry_type']]} {n['trigger']} "
+                        "(waits up to 60 minutes after you confirm)")
     lines += [f"• {esc(w)}" for w in p.get("why") or []]
     if p.get("wrong_if"):
         lines.append(f"Wrong if: {esc(p['wrong_if'])}")

@@ -186,7 +186,7 @@ def test_the_agent_looks_only_when_something_happened_and_keeps_to_its_budget(fd
 def test_the_agent_code_never_sizes_or_places_a_trade():
     src = inspect.getsource(desk) + inspect.getsource(brain)
     assert "approve(" not in src and "max_lots" not in src and "lots=" not in src
-    assert "paper.propose(" in inspect.getsource(desk.ticket)                 # a ticket only: you still confirm it
+    assert "paper.propose(" in inspect.getsource(desk._ticket)                # a ticket only: you still confirm it
 
 
 # ---------------------------------------------------------------- tickets
@@ -346,3 +346,14 @@ def test_the_drift_check_goes_by_the_live_price_not_an_old_1_minute_close(both, 
     monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": gold_feed.Quote(4001.5, live.at, "test"))
     with pytest.raises(desk.AgentError, match="moved -1.40"):                 # the bar says fine-ish; the live price says no
         desk.ticket("u1", idea["id"], clock["now"])
+
+
+def test_a_planned_idea_becomes_a_waiting_order_and_skips_the_drift_rule(both):
+    """3 Dec 2026: "buy only if price rises to X" waits for price; moving towards it is the point, not a reason to refuse."""
+    fdb, clock = both
+    planned = {**buy(4002.9, stop_off=4, target_off=14), "entry": "stop", "entry_price": 4004.9}
+    idea = look(NOW, FakeModel(strategist=planned))
+    assert idea["state"] == "new" and idea["proposal"]["plan"]["trigger"] == 4004.9
+    clock["now"] = NOW + dt.timedelta(minutes=9)                              # price 4003.8: a "now" idea would be refused
+    p = desk.ticket("u1", idea["id"], clock["now"])["params"]
+    assert (p["type"], p["trigger"], p["planned"]) == ("STOP", 4004.9, "stop")

@@ -19,6 +19,9 @@ from app.config import get_settings
 from app.global_markets.costs import DEFAULT_SPREAD
 
 SETUPS = ["breakout", "pullback", "reversal", "range edge", "other"]
+ENTRIES = ["now", "stop", "limit"]     # "stop" / "limit": an entry planned ahead, taken only if price gets there (3 Dec 2026)
+PLANNED_ATR = (0.25, 3.0)             # how far a planned entry may be from the last price, in typical 5-minute moves
+PLANNED_MINUTES = 60                  # how long a planned entry waits
 MIN_REWARD_RISK = 1.5
 HALF_SPREAD = DEFAULT_SPREAD / 2    # the agent's reward to risk is measured from the ask (buy) or bid (sell)
 # numbers that name how the facts were measured, not prices: "last 12 bars", "EMA 20 / 50", "RSI 14", "5m / 15m / 1h"
@@ -62,18 +65,29 @@ Rules:
   did: do not chase such a move just because it is big.
 - After 11:00 New York (the late hours) trading thins out until the 17:00 close: moves are smaller and stalls are common, and
   the flat-by time is close. Prefer to pass unless the setup and the target fit the time left.
+- Entry: "now" (buy or sell at the current price) is the usual answer. When price is moving fast and an entry now would
+  already be late, or when the better entry is a pullback that has not come yet, you may instead plan the entry ahead:
+  "stop" means buy only if price rises to entry_price (sell only if it falls to it), to join a move that continues;
+  "limit" means buy only if price dips to entry_price (sell only if it rises to it), to enter on a pullback. entry_price
+  must be between a quarter of a typical 5-minute move and 3 typical moves from the last price, and the stop, the target,
+  the 1.5 reward to risk and the wrong-if price are then measured from entry_price, not from the last price. A planned
+  entry waits up to 60 minutes and is never taken if price does not get there.
 - You never choose the size and never place orders. Code sizes every trade from the user's max loss, and the user decides.
 - Write for someone who is not an expert: short plain sentences, and explain any trading word you use.
 
 Answer with: decision ("trade" or "pass"); side ("buy", "sell", or "none" when passing); setup (one of: breakout, pullback,
 reversal, range edge, other; "other" when passing); stop and target (prices; 0 when passing); why (2 to 5 short reasons,
-each tied to a fact); wrong_if (what would show the idea is wrong; "" when passing); wrong_if_level (the one price from the
+each tied to a fact); entry ("now", "stop" or "limit"; "now" when passing); entry_price (the planned entry for "stop" or
+"limit"; 0 for "now" and when passing); wrong_if (what would show the idea is wrong; "" when passing); wrong_if_level (the one price from the
 facts that proves the idea wrong, judged on a 5-minute close: a close below it for a buy, above it for a sell; it lies between
 the price and the stop, and the stop sits at or just beyond it; 0 when passing); pass_reason (why there is no trade now; ""
 when trading)."""
 
 REVIEWER = """You are the risk reviewer on a paper-trading desk for gold (XAUUSD). The strategist has proposed a trade. Your job
 is to find reasons NOT to take it. You cannot approve anything: only the user can.
+
+A planned entry (proposal.entry "stop" or "limit") is taken only if price reaches proposal.entry_price within 60 minutes:
+judge the trade as entered there.
 
 Look for: chasing a move that has already run (price far from where the setup started); a stop inside ordinary noise; a
 target that needs more time than is left before flat-by; a high-level US release (level "high") about to come out (low ones are not a reason to object); going against the 1h trend without a
@@ -91,7 +105,8 @@ STRATEGIST_SCHEMA = strict_object({
     "decision": {"type": "string", "enum": ["trade", "pass"]},
     "side": {"type": "string", "enum": ["buy", "sell", "none"]},
     "setup": {"type": "string", "enum": SETUPS},
-    "stop": _num, "target": _num, "why": _list, "wrong_if": _txt, "wrong_if_level": _num, "pass_reason": _txt,
+    "stop": _num, "target": _num, "why": _list, "entry": {"type": "string", "enum": ENTRIES}, "entry_price": _num,
+    "wrong_if": _txt, "wrong_if_level": _num, "pass_reason": _txt,
 })
 REVIEWER_SCHEMA = strict_object({
     "verdict": {"type": "string", "enum": ["ok", "caution", "reject"]},
@@ -128,21 +143,44 @@ def plan(facts: dict, p: dict) -> dict:
     buy and the bid for a sell, the price you would actually pay (3 Dec 2026: measured from the middle price, an idea could
     pass the 1.5 rule and still be past it at the ask the moment it appeared)."""
     price = facts["price"]["last"]
-    fill = round(price + HALF_SPREAD if p["side"] == "buy" else price - HALF_SPREAD, 2)
+    kind, base = entry_of(facts, p)
+    fill = round(base + HALF_SPREAD if p["side"] == "buy" else base - HALF_SPREAD, 2)
     risk = abs(fill - p["stop"])
     reward = abs(p["target"] - fill)
-    return {"entry": price, "fill": fill, "stop": round(p["stop"], 2), "target": round(p["target"], 2), "risk": round(risk, 2),
-            "reward": round(reward, 2), "reward_risk": round(reward / risk, 2) if risk else None}
+    out = {"entry": price, "fill": fill, "stop": round(p["stop"], 2), "target": round(p["target"], 2), "risk": round(risk, 2),
+           "reward": round(reward, 2), "reward_risk": round(reward / risk, 2) if risk else None}
+    if kind != "now":
+        out.update(entry_type=kind, trigger=round(base, 2))
+    return out
+
+
+def entry_of(facts: dict, p: dict) -> tuple[str, float]:
+    """("now", last price), or a planned entry ("stop" / "limit", its price). Ideas before 3 Dec 2026 are all "now"."""
+    kind = p.get("entry") or "now"
+    if kind in ("stop", "limit") and p.get("entry_price"):
+        return kind, float(p["entry_price"])
+    return "now", facts["price"]["last"]
 
 
 def rule_check(facts: dict, p: dict) -> list[str]:
     """Plain-code checks on a proposed trade. Each failure is a reason in plain words; empty means it passes."""
-    price = facts["price"]["last"]
+    last = facts["price"]["last"]
     side, stop, target = p["side"], p["stop"], p["target"]
     if side not in ("buy", "sell"):
         return ["a trade must be a buy or a sell"]
     long = side == "buy"
     bad: list[str] = []
+    if (p.get("entry") or "now") in ("stop", "limit") and not p.get("entry_price"):
+        return [f"a {p['entry']} entry needs its entry_price"]
+    kind, price = entry_of(facts, p)          # the entry the levels are measured from: the last price, or the planned one
+    if kind != "now":
+        up = (kind == "stop") == long         # a buy-stop and a sell-limit sit above the last price
+        if (price <= last) if up else (price >= last):
+            return [f"a {side} {kind} entry must be {'above' if up else 'below'} the last price ({last:g})"]
+        atr = facts.get("typical_5m_move")
+        if atr and not (PLANNED_ATR[0] * atr <= abs(price - last) <= PLANNED_ATR[1] * atr):
+            bad.append(f"the planned entry is {abs(price - last):.2f} from the last price; it must be {PLANNED_ATR[0]:g} to "
+                       f"{PLANNED_ATR[1]:g} typical 5-minute moves ({atr:.2f}) away")
     if not (stop < price < target if long else target < price < stop):
         bad.append(f"for a {side} the stop must be {'below' if long else 'above'} the price and the target "
                    f"{'above' if long else 'below'} it")
@@ -163,7 +201,7 @@ def rule_check(facts: dict, p: dict) -> list[str]:
     if not level:
         bad.append("there is no price that proves the idea wrong (wrong_if_level)")
     elif not (stop <= level < price if long else price < level <= stop):
-        bad.append(f"the price that proves the idea wrong ({level:g}) must lie between the price and the stop")
+        bad.append(f"the price that proves the idea wrong ({level:g}) must lie between the {'planned entry' if kind != 'now' else 'price'} and the stop")
     allowed = {"facts": facts, "plan": n, "definitions": DEFINITIONS}
     wrong = ungrounded(" ".join([*p["why"], p["wrong_if"], f"{level:g}" if level else ""]), allowed)
     if wrong:

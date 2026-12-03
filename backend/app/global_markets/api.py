@@ -411,7 +411,8 @@ def _ideas_now(user_id: str) -> dict:
     stamp = dt.datetime.now(dt.timezone.utc).isoformat()
     live = db().select("global_agent_ideas", {"kind": eq("trade"), "state": eq("new"), "expires_at": f"gt.{stamp}"},
                        columns="id,kind,symbol,side,price_source,ref_price,stop,target,created_at,"
-                               "wrong_if_level:proposal->wrong_if_level,typical:facts->typical_5m_move")
+                               "wrong_if_level:proposal->wrong_if_level,typical:facts->typical_5m_move,"
+                               "entry:proposal->entry,entry_price:proposal->entry_price")
     if not live:
         return {}
     lim = (db().select("global_limits", {"user_id": eq(user_id)}) or [None])[0]
@@ -422,6 +423,13 @@ def _ideas_now(user_id: str) -> dict:
                                       m5=feed.series(i["symbol"], "5m", i["price_source"]).bars,
                                       typical=float(i["typical"]) if i.get("typical") else None)
     return out
+
+
+@router.get("/agent/missed")
+async def agent_missed(user: User = Depends(current_user)) -> dict:
+    """Agent ideas that passed the checks but were not taken, by why, and how many would have made money."""
+    from app.global_markets.agent import missed
+    return await _paper(missed.ledger, user.id)
 
 
 @router.get("/agent/ideas/{idea_id}")

@@ -35,9 +35,33 @@ type IdeaNow = {
   price: number; price_age_seconds: number | null; entry: number; reward_risk: number | null; reward_risk_seen: number | null;
   max_entry: number; worth_it: boolean; min_reward_risk: number; limit?: number; lots?: number; loss_at_stop?: number; gain_at_target?: number;
   failed?: string | null; too_close?: boolean; stop_distance?: number; min_stop_distance?: number | null;
+  planned?: "stop" | "limit"; trigger?: number; distance?: number; reached?: boolean;
 };
 
+function PlannedNow({ n, side }: { n: IdeaNow; side: string }) {
+  const ask = side === "buy" ? "ask" : "bid";
+  const how = n.planned === "stop" ? (side === "buy" ? "rises to" : "falls to") : (side === "buy" ? "dips to" : "rises to");
+  return (
+    <div className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line px-3 py-2 text-[12.5px] ${n.worth_it ? "" : "bg-warn/5"}`}>
+      <span className="text-muted">Planned entry: <span className="text-fg">{side} only if price {how} <span className="num">{px(n.trigger!)}</span></span></span>
+      <span className="text-muted">{ask} now <span className="num text-fg">{px(n.entry)}</span>, <span className="num">{px(n.distance ?? 0)}</span> away
+        {n.price_age_seconds != null && <span className="text-2xs text-subtle"> ({n.price_age_seconds}s old)</span>}</span>
+      <span className="text-muted">reward : risk there <span className="num text-fg">{n.reward_risk ?? "–"}</span></span>
+      {n.worth_it && n.lots ? (
+        <span className="text-muted">{n.lots} lots · lose <span className="num font-semibold text-down">${n.loss_at_stop?.toFixed(2)}</span> /
+          make <span className="num font-semibold text-up">${n.gain_at_target?.toFixed(2)}</span> if it fills there</span>
+      ) : null}
+      <span className={`basis-full text-2xs ${n.worth_it ? "text-subtle" : "text-warn"}`}>
+        {n.failed ? `Already failed: ${n.failed}. The idea is over.`
+          : n.reached ? `Price already reached ${px(n.trigger!)}: the planned order is no longer needed, and entering now would be a late entry.`
+          : `The ticket is a ${n.planned} order: you confirm it now, and it fills only if price gets there within 60 minutes. The delay before you can click stops mattering.`}
+      </span>
+    </div>
+  );
+}
+
 function EnterNow({ n, side }: { n: IdeaNow; side: string }) {
+  if (n.planned) return <PlannedNow n={n} side={side} />;
   const ask = side === "buy" ? "ask" : "bid";
   const most = side === "buy" ? "the most you can pay" : "the least you can sell at";
   return (
@@ -74,6 +98,9 @@ function IdeaCard({ idea, now, enterNow, onTicket }: { idea: AgentIdea; now: num
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         {idea.side && <Side side={idea.side} />}
         <span className="text-[14px] font-semibold capitalize">{idea.setup ?? "idea"}</span>
+        {p.plan?.entry_type && p.plan.trigger != null && (
+          <Badge tone="info">{idea.side} {p.plan.entry_type} at {px(p.plan.trigger)}</Badge>
+        )}
         <span className="text-xs text-muted">{day(idea.created_at)} {time(idea.created_at)} IST · {idea.price_source === "futures" ? "GC=F, about 10 min late" : "spot"}</span>
         <span className="ml-auto flex items-center gap-2">
           {!!idea.rules_agree?.length && <span title={idea.rules_agree.join("; ")}><Badge tone="info">{idea.rules_agree.length === 1 ? "a rule agrees" : `${idea.rules_agree.length} rules agree`}</Badge></span>}
@@ -136,6 +163,47 @@ function IdeaCard({ idea, now, enterNow, onTicket }: { idea: AgentIdea; now: num
         </div>
       )}
     </div>
+  );
+}
+
+type MissedGroup = { ideas: number; judged: number; would_have_won: number; would_have_lost: number; r_missed: number; r_avoided: number; net_r: number };
+type Missed = {
+  since: string; ideas: number; taken: MissedGroup; missed: MissedGroup; note: string;
+  reasons: (MissedGroup & { id: string; label: string; delay: string })[];
+  delays: { idea_to_ticket_min: number | null; ticket_to_confirm_min: number | null; agent_thinking_min: number };
+};
+
+/** Ideas that passed the checks but were not taken, by why, and what they would have done (3 Dec 2026). */
+function MissedPanel({ refreshKey }: { refreshKey: string }) {
+  const [m, setM] = useState<Missed | null>(null);
+  useEffect(() => { api<Missed>("/global/agent/missed").then(setM).catch(() => setM(null)); }, [refreshKey]);
+  if (!m) return null;
+  const r = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}R`;
+  return (
+    <Panel title="Missed ideas">
+      <p className="mb-2 text-xs text-muted">
+        Of {m.ideas} ideas that passed the checks since {m.since}, you took {m.taken.ideas} and missed {m.missed.ideas}.
+        Missed: <span className="text-up">{m.missed.would_have_won} would have won ({r(m.missed.r_missed)})</span>,{" "}
+        <span className="text-down">{m.missed.would_have_lost} would have lost ({r(-m.missed.r_avoided)})</span>, net <span className="num text-fg">{r(m.missed.net_r)}</span>.
+        The ones you took: net <span className="num text-fg">{r(m.taken.net_r)}</span> at their own prices.
+      </p>
+      <table className="w-full text-[12px]">
+        <thead><tr className="text-left text-2xs text-subtle"><th className="py-1 font-normal">Why not taken</th><th className="r font-normal">Ideas</th><th className="r font-normal">Won</th><th className="r font-normal">Lost</th><th className="r font-normal">Net</th></tr></thead>
+        <tbody className="divide-y divide-line">
+          {m.reasons.map((x) => (
+            <tr key={x.id}>
+              <td className="py-1.5 pr-2"><span className="text-fg">{x.label}</span><span className="block text-2xs text-subtle">delay: {x.delay}</span></td>
+              <td className="num r">{x.ideas}</td><td className="num r text-up">{x.would_have_won}</td><td className="num r text-down">{x.would_have_lost}</td>
+              <td className="num r">{x.judged ? r(x.net_r) : "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-muted">
+        Typical delays: the agent thinks about {m.delays.agent_thinking_min} min; you make the ticket {m.delays.idea_to_ticket_min ?? "–"} min after an idea appears and confirm {m.delays.ticket_to_confirm_min ?? "–"} min later (medians).
+      </p>
+      <p className="mt-1 text-2xs text-subtle">{m.note}</p>
+    </Panel>
   );
 }
 
@@ -355,6 +423,7 @@ export function GlobalAgentView() {
               </>
             )}
           </Panel>
+          <MissedPanel refreshKey={data?.ideas[0]?.id ?? ""} />
           <Panel title="How it works">
             <ol className="list-decimal space-y-1 pl-4 text-[12.5px] text-muted">
               <li><span className="text-fg">Watcher</span> (code) measures levels, trends, the typical move, US releases and headlines from closed bars.</li>

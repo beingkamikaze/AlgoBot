@@ -62,6 +62,30 @@ def entry_fill(side: str, limit: float, placed_t: int, bars: list[Bar], q: Quote
     return None
 
 
+def stop_entry_fill(side: str, trigger: float, cap: float | None, placed_t: int, bars: list[Bar], q: Quotes) -> Fill | None:
+    """A planned entry that joins a move (3 Dec 2026): a buy-stop fills on the first bar starting at or after it was confirmed
+    whose ask trades up to the trigger, at the trigger, or at the bar's open plus slippage when price opens beyond it (a gap).
+    A sell-stop is the mirror on the bid. A fill beyond `cap` (where the target pays under 1.5 times the risk) is a miss:
+    Fill.reason "beyond cap", and the order should expire rather than open."""
+    long = side == "buy"
+    for b in bars:
+        if b.t < placed_t or not b.complete:
+            continue
+        if long:
+            ask_o, ask_h = b.o + q.half, b.h + q.half
+            if ask_h >= trigger:
+                price = ask_o + q.slippage if ask_o > trigger else trigger + q.slippage
+                beyond = cap is not None and price > cap
+                return Fill(b.t, _r(price), "beyond cap" if beyond else "entry", q.slippage)
+        else:
+            bid_o, bid_l = b.o - q.half, b.l - q.half
+            if bid_l <= trigger:
+                price = bid_o - q.slippage if bid_o < trigger else trigger - q.slippage
+                beyond = cap is not None and price < cap
+                return Fill(b.t, _r(price), "beyond cap" if beyond else "entry", q.slippage)
+    return None
+
+
 def entry_expired(placed_t: int, bars: list[Bar], expire_seconds: int, entry_end_t: int) -> str | None:
     """Why a working entry should expire, judged on the bars' own time; None while it may still fill."""
     done = [b for b in bars if b.complete]

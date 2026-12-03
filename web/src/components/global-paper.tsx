@@ -26,6 +26,7 @@ export const CLOSE_BODY = "Closes now at the live price: a buy sells at the bid,
 /** What a confirm did: filled at once at the live price, or working until a 1-minute bar reaches the limit. */
 export function confirmedToast(o: GlobalOrder | null): [string, string] | null {
   if (o?.state === "filled") return [`Filled: ${o.side.toUpperCase()} ${o.lots} lot ${o.symbol}`, `At the live price (${px(o.params.quote)} when you confirmed), within your limit ${px(o.params.limit)}.`];
+  if (o?.state === "working" && o.params.planned) return [`Planned ${o.side} ${o.params.planned} working`, `${o.side.toUpperCase()} ${o.lots} lot ${o.symbol} fills only if price reaches ${px(o.params.trigger)} within 60 minutes.`];
   if (o?.state === "working") return ["Paper order working", `${o.side.toUpperCase()} ${o.lots} lot ${o.symbol}: price is past your limit ${px(o.params.limit)} (or no fresh price), so it waits for a 1-minute bar to reach it.`];
   return null;
 }
@@ -114,7 +115,7 @@ export function Ticket({ order, onDone }: { order: GlobalOrder; onDone: (o: Glob
         </Badge>
       </div>
       <dl className="grid grid-cols-3 divide-x divide-line border-b border-line">
-        {([["Limit", px(p.limit), ""], ["Stop", px(p.stop), "text-down"], ["Target", p.target != null ? px(p.target) : "none", "text-up"]] as const).map(([k, val, ink]) => (
+        {([[p.planned ? `${p.planned === "stop" ? "Stop" : "Limit"} entry at` : "Limit", px(p.limit), ""], ["Stop", px(p.stop), "text-down"], ["Target", p.target != null ? px(p.target) : "none", "text-up"]] as const).map(([k, val, ink]) => (
           <div key={k} className="px-3 py-2"><dt className="eyebrow">{k}</dt><dd className={`num mt-0.5 text-[14px] ${ink}`}>{val}</dd></div>
         ))}
       </dl>
@@ -371,7 +372,7 @@ export function GlobalPaper() {
                         <td><StateBadge state={o.state} /></td>
                         <td>{o.leg === "exit" ? <span className="text-warn">Exit · {o.params.reason}</span> : <Side side={o.side} />}</td>
                         <td className="r">{o.lots}</td>
-                        <td className="r">{o.params.limit != null ? px(o.params.limit) : <span className="text-subtle">next open</span>}</td>
+                        <td className="r">{o.params.limit != null ? <>{px(o.params.limit)}{o.params.planned && <span className="block text-2xs text-subtle">{o.params.planned} entry</span>}</> : <span className="text-subtle">next open</span>}</td>
                         <td className="r">{px(o.params.stop)}</td>
                         <td className="text-muted">{time(o.approved_at ?? o.created_at)}</td>
                         <td className="text-right">

@@ -362,8 +362,32 @@ def card_source(idea: dict) -> dict:
     return {"strategy": f"Gold agent idea ({idea.get('setup') or 'other'}, untested)", "confidence": CONFIDENCE}
 
 
+REFUSED = "gold_idea_refused"      # risk_events kind: why an idea's ticket was refused (3 Dec 2026, the missed-ideas count)
+REFUSAL_KINDS = (                  # (start of the message, kind): "late" kinds are the market moving on before you could act
+    ("price has moved", "late"), ("price has run past the most", "late"), ("this idea has already failed", "failed"),
+    ("price is only", "too_close"), ("this idea has expired", "expired"), ("this idea was turned down", "vetoed"),
+)
+
+
+def refusal_kind(message: str) -> str:
+    return next((k for start, k in REFUSAL_KINDS if message.startswith(start)), "other")
+
+
 def ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
-    """An idea -> an ordinary paper ticket, priced now. Refused if the idea is not live or price has moved on."""
+    """An idea -> an ordinary paper ticket, priced now. Refused if the idea is not live or price has moved on; every refusal
+    is recorded with its reason, so the missed-ideas count can say why an idea was not taken."""
+    try:
+        return _ticket(user_id, idea_id, now)
+    except AgentError as e:
+        try:
+            db().insert("risk_events", {"user_id": user_id, "kind": REFUSED,
+                                        "detail": {"idea_id": idea_id, "kind": refusal_kind(str(e)), "why": str(e)[:300]}})
+        except Exception as err:  # noqa: BLE001 - the refusal stands either way
+            log.warning("idea refusal not recorded: %s", err)
+        raise
+
+
+def _ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
     now = now or _now()
     idea = get(idea_id)
     if not idea or idea["kind"] != "trade":
@@ -376,19 +400,20 @@ def ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
     if px.last is None:
         raise AgentError("no price right now")
     ref, stop = float(idea["ref_price"]), float(idea["stop"])
+    prop = idea.get("proposal") or {}
+    planned = prop.get("entry") in ("stop", "limit") and prop.get("entry_price")
     risk = abs(ref - stop)
     moved = px.last - ref
-    if risk and abs(moved) > MAX_DRIFT_R * risk:
+    if not planned and risk and abs(moved) > MAX_DRIFT_R * risk:
         raise AgentError(f"price has moved {moved:+.2f} since the idea ({px.last:.2f} now against {ref:.2f}), more than "
                          f"{MAX_DRIFT_R:g} of its {risk:.2f} risk: the idea no longer fits")
-    prop = idea.get("proposal") or {}
     failed = paper.idea_failed({**idea, "wrong_if_level": prop.get("wrong_if_level")}, paper.bars(idea["symbol"], idea["price_source"]),
                                feed.series(SYMBOL, "5m", idea["price_source"]).bars)
     if failed:
         raise AgentError(f"this idea has already failed: {failed}")
     typical = (idea.get("facts") or {}).get("typical_5m_move")
     ask = px.last + paper.QUOTES.half if idea["side"] == "buy" else px.last - paper.QUOTES.half
-    if typical and abs(ask - stop) < paper.IDEA_MIN_STOP_TYPICAL * float(typical):
+    if not planned and typical and abs(ask - stop) < paper.IDEA_MIN_STOP_TYPICAL * float(typical):
         raise AgentError(f"price is only {abs(ask - stop):.2f} from the stop, inside ordinary noise (the agent's own nearest "
                          f"stop is {paper.IDEA_MIN_STOP_TYPICAL:g} of a typical 5-minute move, "
                          f"{paper.IDEA_MIN_STOP_TYPICAL * float(typical):.2f})")
@@ -396,7 +421,8 @@ def ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
     target = float(idea["target"])
     try:     # capped where the target still pays 1.5 times the risk, on the agent's own levels (3 Dec 2026)
         return paper.propose(user_id, symbol=idea["symbol"], side=idea["side"], stop=stop, target=target, why=why, now=now,
-                             idea=idea, cap=paper.max_entry(idea["side"], stop, target, brain.MIN_REWARD_RISK))
+                             idea=idea, cap=paper.max_entry(idea["side"], stop, target, brain.MIN_REWARD_RISK),
+                             planned={"type": prop["entry"], "price": float(prop["entry_price"])} if planned else None)
     except paper.PaperError as e:
         raise AgentError(str(e))
 
@@ -423,13 +449,27 @@ def outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int = 60) -> 
     risk = abs(ref - stop)
     entry = ref + (HALF_SPREAD + SLIPPAGE) * (1 if long else -1)
     sign = 1 if long else -1
+    start, from_bar = made.timestamp(), None
+    prop = idea.get("proposal") or {}
+    if prop.get("entry") in ("stop", "limit") and prop.get("entry_price"):
+        # a planned entry (3 Dec 2026): judged only from the bar where price reached it, within the hour it waits
+        got = _planned_fill(prop["entry"], long, float(prop["entry_price"]), stop, target, bars, made, bar_seconds)
+        if got is None:
+            if now > made + dt.timedelta(minutes=brain.PLANNED_MINUTES + 5):
+                return {"status": "not triggered", "note": "price never reached the planned entry while it waited"}
+            return None
+        if isinstance(got, str):
+            return {"status": "not triggered", "note": got}
+        entry, from_bar = got
+        start = from_bar
+        risk = abs(float(prop["entry_price"]) - stop)
     exit_px = reason = at = None
     prev_t = None
     hole = {"status": "no prices", "note": "the bars have a gap during the idea's life, so it cannot be judged"}
     for b in bars:
-        if not b.complete or b.t + bar_seconds <= made.timestamp():
+        if not b.complete or (b.t < from_bar if from_bar is not None else b.t + bar_seconds <= start):
             continue
-        if prev_t is None and b.t - made.timestamp() > START_GAP:
+        if prev_t is None and b.t - start > START_GAP:
             return hole
         if prev_t is not None and b.t - prev_t > MAX_GAP:
             return hole
@@ -453,6 +493,32 @@ def outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int = 60) -> 
     r = sign * (exit_px - entry) / risk if risk else 0.0
     return {"status": "done", "exit": round(exit_px, 2), "reason": reason, "r": round(r, 2),
             "exit_at": dt.datetime.fromtimestamp(at, dt.timezone.utc).isoformat()}
+
+
+def _planned_fill(kind: str, long: bool, trig: float, stop: float, target: float, bars: list, made: dt.datetime,
+                  bar_seconds: int) -> tuple[float, float] | str | None:
+    """Where a planned entry would have filled: (entry price, the bar's start) on the first bar within the hour that reaches
+    it, the way paper fills it; a string when price jumped past the most the idea is worth; None when not reached."""
+    until = made.timestamp() + brain.PLANNED_MINUTES * 60
+    cap = paper.max_entry("buy" if long else "sell", stop, target, brain.MIN_REWARD_RISK)
+    for b in bars:
+        if not b.complete or b.t + bar_seconds <= made.timestamp() or b.t >= until:
+            continue
+        o, h, lo = (b.o + HALF_SPREAD, b.h + HALF_SPREAD, b.l + HALF_SPREAD) if long else (b.o - HALF_SPREAD, b.h - HALF_SPREAD, b.l - HALF_SPREAD)
+        if kind == "stop":
+            if (h >= trig) if long else (lo <= trig):
+                px = (max(o, trig) + SLIPPAGE) if long else (min(o, trig) - SLIPPAGE)
+            else:
+                continue
+        else:
+            if (lo <= trig) if long else (h >= trig):
+                px = min(o + SLIPPAGE, trig) if long and o <= trig else (max(o - SLIPPAGE, trig) if not long and o >= trig else trig)
+            else:
+                continue
+        if (px > cap) if long else (px < cap):
+            return f"price jumped to {px:,.2f}, past the most this idea is worth ({cap:,.2f})"
+        return px, float(b.t)
+    return None
 
 
 def score(now: dt.datetime | None = None, bars_for=None) -> int:

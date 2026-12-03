@@ -140,7 +140,7 @@ export type GlobalOrder = {
     units: number; limit?: number; stop?: number; target?: number | null; source: "spot" | "futures"; last_price?: number;
     price_age_seconds?: number; spread?: number; slippage?: number; why?: string; reason?: string; expired_because?: string;
     override?: { reasons: string[]; note: string }; card?: GlobalCard; broker?: "mt5"; mt5_error?: string;
-    fill_from?: "live price"; price?: number; quote?: number;
+    fill_from?: "live price"; price?: number; quote?: number; type?: string; planned?: "stop" | "limit"; trigger?: number;
   };
   risk_verdict: GlobalVerdict | null; approved_at: string | null; created_at: string;
 };
@@ -178,7 +178,8 @@ export type AgentIdea = {
   price_source: "spot" | "futures"; ref_price: number | null; stop: number | null; target: number | null; triggers: string[];
   proposal: {
     decision: "trade" | "pass"; side: string; setup: string; stop: number; target: number; why: string[]; wrong_if: string;
-    pass_reason: string; plan?: { entry: number; stop: number; target: number; risk: number; reward: number; reward_risk: number | null };
+    pass_reason: string; entry?: "now" | "stop" | "limit"; entry_price?: number;
+    plan?: { entry: number; stop: number; target: number; risk: number; reward: number; reward_risk: number | null; entry_type?: "stop" | "limit"; trigger?: number };
   };
   review: { by?: "rules" | "reviewer"; verdict?: "ok" | "caution" | "reject"; concerns?: string[]; summary?: string };
   state: "new" | "vetoed" | "expired" | "passed"; expires_at: string | null; created_at: string; model: string | null;

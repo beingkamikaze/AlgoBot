@@ -40,6 +40,7 @@ def entry_buffer() -> float:
 
 
 EXPIRE_SECONDS = 10 * 60
+PLANNED_SECONDS = 60 * 60       # an entry planned ahead (buy-stop / buy-limit from an agent idea) waits this long
 STARTING_CAPITAL = 10_000.0      # dollars: about your NSE paper capital
 TICKET_MINUTES = 15             # an unconfirmed ticket expires: its price has moved on
 STALE_EXIT_SECONDS = 45 * 60    # no bars for this long after flat-by, with the market shut: close at the last price
@@ -214,7 +215,9 @@ def idea_estimate(idea: dict, limits_row: dict | None) -> dict | None:
         return None
     inst, lim = resolve(idea.get("symbol") or "XAUUSD"), Limits.from_row(limits_row or {})
     long = idea["side"] == "buy"
-    entry = inst.round_price(float(idea["ref_price"]) + (QUOTES.half + entry_buffer()) * (1 if long else -1), up=long)
+    plan_ = planned_entry(idea)
+    entry = inst.round_price(plan_[1], up=long) if plan_ else \
+        inst.round_price(float(idea["ref_price"]) + (QUOTES.half + entry_buffer()) * (1 if long else -1), up=long)
     stop, target = float(idea["stop"]), float(idea["target"])
     if not (stop < entry < target if long else target < entry < stop):
         return {"lots": 0.0, "note": "the entry would already be past the stop or target"}
@@ -277,6 +280,13 @@ def max_entry(side: str, stop: float, target: float, min_rr: float = IDEA_MIN_RE
     return (target + min_rr * stop) / (1 + min_rr)
 
 
+def planned_entry(idea: dict) -> tuple[str, float] | None:
+    """("stop" | "limit", price) when the agent planned the entry ahead (3 Dec 2026), else None."""
+    p = idea.get("proposal") or {}
+    kind, price = p.get("entry") or idea.get("entry"), p.get("entry_price") or idea.get("entry_price")
+    return (kind, float(price)) if kind in ("stop", "limit") and price else None
+
+
 IDEA_MIN_STOP_TYPICAL = 0.8      # the agent's own nearest stop (agent/brain.py STOP_ATR[0]), in typical 5-minute moves
 
 
@@ -317,6 +327,21 @@ def idea_now(idea: dict, limits_row: dict | None, last: float | None, age_second
         risk, reward = (e - stop, target - e) if long else (stop - e, e - target)
         return round(reward / risk, 2) if risk > 0 and reward > 0 else None
 
+    plan_ = planned_entry(idea)
+    if plan_:                     # a planned entry: nothing to chase; it waits for price to come to it
+        kind, trig = plan_
+        failed = idea_failed(idea, bars, m5)
+        reached = kind == "stop" and ((entry >= trig) if long else (entry <= trig))
+        out = {"price": round(last, 2), "price_age_seconds": round(age_seconds) if age_seconds is not None else None,
+               "entry": entry, "planned": kind, "trigger": round(trig, 2), "distance": round(abs(trig - entry), 2),
+               "reward_risk": rr(trig), "reward_risk_seen": rr(trig), "max_entry": cap, "failed": failed, "reached": reached,
+               "worth_it": not failed and not reached, "min_reward_risk": IDEA_MIN_REWARD_RISK, "too_close": False}
+        if out["worth_it"]:
+            lots = max_lots(inst, trig, stop, lim, COSTS)
+            if lots > 0:
+                m = money(inst, lots, trig, stop, target, COSTS)
+                out.update(limit=round(trig, 2), lots=lots, loss_at_stop=m["loss_at_stop"], gain_at_target=m["gain_at_target"])
+        return out
     out = {"price": round(last, 2), "price_age_seconds": round(age_seconds) if age_seconds is not None else None,
            "entry": entry, "reward_risk": rr(entry), "reward_risk_seen": rr(ref + QUOTES.half if long else ref - QUOTES.half),
            "max_entry": cap,
@@ -349,7 +374,7 @@ def _waiting_twin(d, user_id: str, params: dict) -> dict | None:
 
 def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float | None = None, lots: float | None = None,
             why: str = "", now: dt.datetime | None = None, target_r: float | None = None, signal: dict | None = None,
-            idea: dict | None = None, cap: float | None = None) -> dict:
+            idea: dict | None = None, cap: float | None = None, planned: dict | None = None) -> dict:
     """Make a ticket: price, size and the risk verdict. Nothing is placed until approve().
 
     `cap` is the most a buy may pay (the least a sell may take): an agent idea's `max_entry`. The limit is never past it,
@@ -374,8 +399,18 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
             raise PaperError(f"no {source} price for {inst.symbol} right now")
         long = side == "buy"
         limit = inst.round_price(px.last + (QUOTES.half + entry_buffer()) * (1 if long else -1), up=long)
-        if cap is not None:
-            quote = px.last + QUOTES.half if long else px.last - QUOTES.half
+        quote = px.last + QUOTES.half if long else px.last - QUOTES.half
+        if planned:
+            # an entry planned ahead (3 Dec 2026): {"type": "stop" | "limit", "price": p}. A stop order waits for price to
+            # come up to it (a buy) and a limit for price to come back to it; either waits up to PLANNED_SECONDS
+            trig = inst.round_price(float(planned["price"]), up=long)
+            if planned["type"] == "stop" and ((quote >= trig) if long else (quote <= trig)):
+                raise PaperError(f"price has already reached the planned entry ({trig:,.2f}; the {'ask' if long else 'bid'} "
+                                 f"is {quote:,.2f}): the order is no longer needed, and buying now would be a late entry")
+            if cap is not None and ((trig > cap) if long else (trig < cap)):
+                raise PaperError(f"the planned entry {trig:,.2f} is beyond the most this idea is worth ({cap:,.2f})")
+            limit = trig
+        elif cap is not None:
             if (quote > cap) if long else (quote < cap):
                 raise PaperError(f"price has run past the most this idea is worth: the {'ask' if long else 'bid'} is "
                                  f"{quote:,.2f}, and beyond {cap:,.2f} the target pays less than {IDEA_MIN_REWARD_RISK:g} "
@@ -400,6 +435,9 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
                   "stop": stop, "target": target, "leg": "entry", "source": source, "last_price": px.last,
                   "price_age_seconds": round(px.age_seconds or 0), "spread": QUOTES.spread, "slippage": QUOTES.slippage,
                   "sized_by_app": sized, "why": why.strip()[:300]}
+        if planned:
+            params.update(type="STOP" if planned["type"] == "stop" else "LIMIT", planned=planned["type"], trigger=limit,
+                          max_fill=cap, expire_seconds=PLANNED_SECONDS)
         if signal:
             params["signal_id"] = signal["id"]
         if idea:
@@ -440,6 +478,9 @@ def approve(user_id: str, order_id: str, override: bool = False, reason: str = "
         p = o["params"]
         acct, lim_row = ensure_account(user_id)
         to_mt5 = acct.get("route") == "mt5_demo"
+        if to_mt5 and p.get("planned"):
+            raise PaperError("a planned entry (stop or limit at a price ahead) is for the simulator only for now: switch "
+                             "confirmed tickets back to Paper to use it")
         if to_mt5 and override:
             raise PaperError("a risk override is for the simulator only: confirmed tickets go to MT5 demo, which needs a "
                              "PASS. Switch them back to Paper to override")
@@ -474,7 +515,7 @@ def approve(user_id: str, order_id: str, override: bool = False, reason: str = "
         out = d.update("global_orders", {"id": eq(order_id)}, {"state": "working", "params": p, "risk_verdict": v,
                                                               "approved_at": _iso(now), "updated_at": _iso(now)})
         audit(user_id, "approve", {"order_id": order_id})
-        now_fill = None if to_mt5 else _entry_now(p, now)
+        now_fill = None if to_mt5 or p.get("type") == "STOP" else _entry_now(p, now)
         if now_fill is not None:
             fill, q, seen = now_fill
             p = {**p, "fill_from": "live price", "quote": seen}
@@ -730,11 +771,19 @@ def tick(now: dt.datetime | None = None) -> dict:
             if p.get("override") and placed >= end_t and w:
                 end_t = int(w.flat_by.timestamp())      # you overrode the entry window: it may fill until flat-by
             # only bars inside the order's life can fill it: a delayed feed can deliver later bars in the same batch
-            live = [b for b in bs if b.t < min(end_t, placed + EXPIRE_SECONDS)]
-            fill = sim.entry_fill(p["side"], float(p["limit"]), placed, live, q)
+            life = int(p.get("expire_seconds") or EXPIRE_SECONDS)
+            live = [b for b in bs if b.t < min(end_t, placed + life)]
+            if p.get("type") == "STOP":
+                fill = sim.stop_entry_fill(p["side"], float(p["trigger"]), p.get("max_fill"), placed, live, q)
+            else:
+                fill = sim.entry_fill(p["side"], float(p["limit"]), placed, live, q)
+            why = None
+            if fill is not None and fill.reason == "beyond cap":
+                fill, why = None, (f"price jumped to {fill.price:,.2f}, past the most this idea is worth "
+                                   f"({float(p['max_fill']):,.2f})")
             if fill is None:
-                why = sim.entry_expired(placed, bs, EXPIRE_SECONDS, end_t)
-                if why is None and now.timestamp() - placed > EXPIRE_SECONDS + STALE_EXIT_SECONDS:
+                why = why or sim.entry_expired(placed, bs, life, end_t)
+                if why is None and now.timestamp() - placed > life + STALE_EXIT_SECONDS:
                     why = "no new prices arrived"
                 if why:
                     d.update("global_orders", {"id": eq(o["id"])}, {"state": "expired", "updated_at": _iso(now),
