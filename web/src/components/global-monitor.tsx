@@ -205,9 +205,18 @@ export function GlobalMonitor() {
                     <div className="rounded-md border border-line bg-canvas/60 p-2.5 text-xs">
                       <span className="eyebrow">{m.wrong_if_by === "strategy" ? "The strategy says it is wrong if" : "The agent said it is wrong if"}</span>
                       <p className="mt-1 text-fg">{m.agent_wrong_if}</p>
-                      <p className="mt-1 text-2xs text-subtle">{m.wrong_if_by === "strategy"
-                        ? "From the signal this trade came from: compare it with the chart yourself."
-                        : "Code cannot check the agent’s own words: compare them with the chart yourself."}</p>
+                      {(() => {
+                        const th = m.wrong_if_by === "agent" && m.wrong_if_level != null ? m.checks.find((c) => c.key === "thesis") : undefined;
+                        if (th) return (
+                          <p className={`mt-1.5 rounded px-2 py-1 text-[12px] ${th.ok ? "bg-up/10 text-up" : "bg-down/10 text-down"}`}>
+                            <span className="font-semibold">{th.ok ? "Holding" : "Broken"}</span>: {th.detail.replace(/^(holding|broken): /, "")}
+                            {!th.ok && <span className="block text-2xs text-muted">The agent&apos;s idea is proven wrong. Your stop still does the exit (rule 9).</span>}
+                          </p>
+                        );
+                        return <p className="mt-1 text-2xs text-subtle">{m.wrong_if_by === "strategy"
+                          ? "From the signal this trade came from: compare it with the chart yourself."
+                          : "This idea came before the agent gave its \"wrong if\" as a price (3 Dec 2026): compare it with the chart yourself."}</p>;
+                      })()}
                     </div>
                   )}
                   {!m.trade.exit_ts && (

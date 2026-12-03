@@ -170,3 +170,16 @@ def test_a_live_price_newer_than_the_last_bar_sets_where_the_trade_is_now():
     assert a["progress"]["r"] == round((4005.5 - 4001.5) / 4, 2)
     old = monitor.analyze(setup(strategy="asia-breakout"), b["1m"], b["5m"], b["15m"], NOW, (3990.0, last.t - 5))
     assert old["progress"]["price"] == 4002.9                       # an older quote never replaces a newer bar
+
+
+def test_the_agent_s_wrong_if_price_is_checked_on_5_minute_closes():
+    b = market(NOW)
+    holding = monitor.analyze(setup(strategy="agent") , b["1m"], b["5m"], b["15m"], NOW)
+    assert "thesis" not in {c["key"] for c in holding["checks"]}             # no price given: nothing to check
+    s = monitor.Setup(side="buy", entry=4001.5, stop=3997.5, target=4009.5, entry_t=int((LONDON + dt.timedelta(minutes=15)).timestamp()),
+                      flat_by=FLAT_BY, strategy="agent", wrong_if_level=3999.0)
+    a = monitor.analyze(s, b["1m"], b["5m"], b["15m"], NOW)
+    assert check(a, "thesis")["ok"] and "holding" in check(a, "thesis")["detail"]
+    hi = monitor.Setup(**{**s.__dict__, "wrong_if_level": 4010.0, "stop": 3990.0})   # every close since entry is below it
+    br = monitor.analyze(hi, b["1m"], b["5m"], b["15m"], NOW)
+    assert not check(br, "thesis")["ok"] and "broken" in check(br, "thesis")["detail"]

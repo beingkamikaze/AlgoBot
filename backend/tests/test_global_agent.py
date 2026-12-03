@@ -68,7 +68,7 @@ class FakeModel:
         return dict(self.answers[name])
 
 
-PASS = {"decision": "pass", "side": "none", "setup": "other", "stop": 0, "target": 0, "why": [], "wrong_if": "",
+PASS = {"decision": "pass", "side": "none", "setup": "other", "stop": 0, "target": 0, "why": [], "wrong_if": "", "wrong_if_level": 0,
         "pass_reason": "Nothing clear yet: price is drifting."}
 OK = {"verdict": "ok", "concerns": [], "summary": "No serious problem found."}
 
@@ -76,7 +76,7 @@ OK = {"verdict": "ok", "concerns": [], "summary": "No serious problem found."}
 def buy(price: float, stop_off: float = 4.0, target_off: float = 8.0, why=None) -> dict:
     return {"decision": "trade", "side": "buy", "setup": "breakout", "stop": price - stop_off, "target": price + target_off,
             "why": why or ["Price has risen above the Asian high since London opened", "The 5m trend is up"],
-            "wrong_if": "A close back inside the Asian range", "pass_reason": ""}
+            "wrong_if": "A close back inside the Asian range", "wrong_if_level": price - stop_off, "pass_reason": ""}
 
 
 @pytest.fixture
@@ -322,3 +322,13 @@ def test_the_idea_minutes_start_when_it_appears_not_when_the_look_began(fdb, mon
     monkeypatch.setattr(desk.time, "monotonic", lambda: next(clock))
     idea = look(NOW, FakeModel(buy(path(NOW - dt.timedelta(minutes=1)))))
     assert dt.datetime.fromisoformat(idea["expires_at"]) == NOW + dt.timedelta(minutes=desk.IDEA_MINUTES, seconds=90)
+
+
+def test_the_wrong_if_must_be_a_price_between_the_price_and_the_stop():
+    """3 Dec 2026: the agent's "wrong if" is a price code can watch, not only words."""
+    facts = {"price": {"last": 4000.0}, "typical_5m_move": 4.0, "levels": {"asia_low": 3997.0}}
+    good = {**buy(4000.0), "wrong_if_level": 3997.0}
+    assert brain.rule_check(facts, good) == []
+    assert any("no price that proves" in x for x in brain.rule_check(facts, {**good, "wrong_if_level": 0}))
+    assert any("between the price and the stop" in x for x in brain.rule_check(facts, {**good, "wrong_if_level": 3990.0}))
+    assert any("not in the facts" in x for x in brain.rule_check(facts, {**good, "wrong_if_level": 3998.37}))

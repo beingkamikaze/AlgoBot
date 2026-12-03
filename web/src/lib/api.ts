@@ -257,7 +257,7 @@ export type GlobalMonitorTrade = {
            why: string | null; closing: boolean };
   direction: "long" | "short";
   levels: { entry: number; stop: number; target: number | null; entry_t: number };
-  agent_wrong_if: string | null; wrong_if_by?: "agent" | "strategy" | null; flat_by: string | null;
+  agent_wrong_if: string | null; wrong_if_by?: "agent" | "strategy" | null; wrong_if_level?: number | null; flat_by: string | null;
   health: MonitorHealth; headline: string;
   progress?: { price: number; r: number | null; mfe_r: number | null; mae_r: number | null; price_age_seconds?: number };
   time?: { minutes_in: number; minutes_to_flat: number | null };

@@ -75,10 +75,30 @@ class Setup:
     flat_by: dt.datetime | None
     strategy: str | None = None  # asia-breakout / ny-open-range / failed-break / agent / None
     wrong_if: str | None = None  # the agent's own words, or the signal's invalidation for a strategy
+    wrong_if_level: float | None = None   # the agent's "wrong if" as a price, on 5-minute closes (ideas from 3 Dec 2026)
 
     @property
     def d(self) -> int:
         return 1 if self.side == "buy" else -1
+
+
+def _agent_thesis(s: Setup, m5: list[Bar]) -> dict | None:
+    """The agent's own "wrong if" price, checked on every 5-minute close since entry. Once a close goes beyond it, the idea is
+    proven wrong and stays so. An alert only: the stop still does the exit (rulebook rule 9)."""
+    if s.wrong_if_level is None or not m5:
+        return None
+    lvl, long = s.wrong_if_level, s.side == "buy"
+    word = "below" if long else "above"
+    since = [b for b in m5 if b.t + 300 > s.entry_t]
+    broke = next((b for b in since if (b.c < lvl if long else b.c > lvl)), None)
+    name = f"The agent's idea holds (wrong on a 5-minute close {word} {lvl:,.2f})"
+    if broke:
+        at = dt.datetime.fromtimestamp(broke.t + 300, IST).strftime("%H:%M")
+        return {"key": "thesis", "name": name, "ok": False, "severity": "high",
+                "detail": f"broken: the 5-minute bar to {at} IST closed at {broke.c:,.2f}, {word} {lvl:,.2f}"}
+    c = m5[-1].c
+    return {"key": "thesis", "name": name, "ok": True, "severity": "high",
+            "detail": f"holding: last 5-minute close {c:,.2f}, {abs(c - lvl):,.2f} {'above' if long else 'below'} {lvl:,.2f}"}
 
 
 def r_of(price: float, s: Setup) -> float | None:
@@ -165,7 +185,7 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
     c5 = m5[-1].c
     checks: list[dict] = []
 
-    th = _thesis(s, c5, lv, m1, now)
+    th = _thesis(s, c5, lv, m1, now) or _agent_thesis(s, m5)
     if th:
         checks.append(th)
     closes5 = np.array([b.c for b in m5])
@@ -266,33 +286,34 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
 
 # ---------------------------------------------------------------- your trades
 
-def _origin(t: dict) -> tuple[str | None, str | None]:
+def _origin(t: dict) -> tuple[str | None, str | None, float | None]:
     """Which strategy (or the agent) took this trade, and when it is wrong: the agent's own "wrong if", or the signal's
     invalidation for a scanner strategy (shown for you to judge; only three strategies also have a coded thesis check)."""
     ctx = t.get("entry_context") or {}
     if not ctx.get("order_id"):
-        return None, None
+        return None, None, None
     d = db()
     rows = d.select("global_orders", {"id": eq(ctx["order_id"])})
     p = (rows[0].get("params") or {}) if rows else {}
     if p.get("idea_id"):
         idea = d.select("global_agent_ideas", {"id": eq(p["idea_id"])})
-        return "agent", ((idea[0].get("proposal") or {}).get("wrong_if") if idea else None)
+        prop = (idea[0].get("proposal") or {}) if idea else {}
+        return "agent", prop.get("wrong_if"), (float(prop["wrong_if_level"]) if prop.get("wrong_if_level") else None)
     if p.get("signal_id"):
         sig = d.select("global_signals", {"id": eq(p["signal_id"])})
         if not sig:
-            return None, None
-        return sig[0]["strategy_id"], (sig[0].get("explanation") or {}).get("invalidation")
-    return None, None
+            return None, None, None
+        return sig[0]["strategy_id"], (sig[0].get("explanation") or {}).get("invalidation"), None
+    return None, None, None
 
 
 def setup_for(t: dict, flat_by: dt.datetime | None) -> Setup:
     ctx = t.get("entry_context") or {}
-    strategy, wrong_if = _origin(t)
+    strategy, wrong_if, level = _origin(t)
     return Setup(side=t["side"], entry=float(t["entry"]), stop=float(ctx.get("stop") or t["entry"]),
                  target=float(ctx["target"]) if ctx.get("target") is not None else None,
                  entry_t=int(dt.datetime.fromisoformat(t["entry_ts"]).timestamp()), flat_by=flat_by,
-                 strategy=strategy, wrong_if=wrong_if)
+                 strategy=strategy, wrong_if=wrong_if, wrong_if_level=level)
 
 
 def _flat_by(user_id: str, t: dict) -> dt.datetime | None:
@@ -364,7 +385,7 @@ def analyze_trade(user_id: str, trade_id: str, now: dt.datetime | None = None, b
                       "global_orders", {"trade_id": eq(t["id"]), "leg": eq("exit"), "state": eq("working")}))},
         "direction": "long" if s.d > 0 else "short",
         "levels": {"entry": s.entry, "stop": s.stop, "target": s.target, "entry_t": s.entry_t},
-        "agent_wrong_if": s.wrong_if,
+        "agent_wrong_if": s.wrong_if, "wrong_if_level": s.wrong_if_level,
         "wrong_if_by": None if not s.wrong_if else ("agent" if s.strategy == "agent" else "strategy"),
         "flat_by": s.flat_by.isoformat() if s.flat_by else None,
         **a,

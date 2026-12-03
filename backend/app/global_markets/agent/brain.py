@@ -62,8 +62,10 @@ Rules:
 
 Answer with: decision ("trade" or "pass"); side ("buy", "sell", or "none" when passing); setup (one of: breakout, pullback,
 reversal, range edge, other; "other" when passing); stop and target (prices; 0 when passing); why (2 to 5 short reasons,
-each tied to a fact); wrong_if (what would show the idea is wrong; "" when passing); pass_reason (why there is no trade now;
-"" when trading)."""
+each tied to a fact); wrong_if (what would show the idea is wrong; "" when passing); wrong_if_level (the one price from the
+facts that proves the idea wrong, judged on a 5-minute close: a close below it for a buy, above it for a sell; it lies between
+the price and the stop, and the stop sits at or just beyond it; 0 when passing); pass_reason (why there is no trade now; ""
+when trading)."""
 
 REVIEWER = """You are the risk reviewer on a paper-trading desk for gold (XAUUSD). The strategist has proposed a trade. Your job
 is to find reasons NOT to take it. You cannot approve anything: only the user can.
@@ -84,7 +86,7 @@ STRATEGIST_SCHEMA = strict_object({
     "decision": {"type": "string", "enum": ["trade", "pass"]},
     "side": {"type": "string", "enum": ["buy", "sell", "none"]},
     "setup": {"type": "string", "enum": SETUPS},
-    "stop": _num, "target": _num, "why": _list, "wrong_if": _txt, "pass_reason": _txt,
+    "stop": _num, "target": _num, "why": _list, "wrong_if": _txt, "wrong_if_level": _num, "pass_reason": _txt,
 })
 REVIEWER_SCHEMA = strict_object({
     "verdict": {"type": "string", "enum": ["ok", "caution", "reject"]},
@@ -147,8 +149,14 @@ def rule_check(facts: dict, p: dict) -> list[str]:
             bad.append(f"the stop is {n['risk']:.2f} away, more than {hi:g} typical 5-minute moves ({atr:.2f})")
     if n["reward_risk"] is not None and n["reward_risk"] < MIN_REWARD_RISK:
         bad.append(f"reward is only {n['reward_risk']:.2f} times the risk; at least {MIN_REWARD_RISK:g} is needed")
+    # the "wrong if" as a price code can watch (3 Dec 2026): between the price and the stop, and from the facts
+    level = float(p.get("wrong_if_level") or 0)
+    if not level:
+        bad.append("there is no price that proves the idea wrong (wrong_if_level)")
+    elif not (stop <= level < price if long else price < level <= stop):
+        bad.append(f"the price that proves the idea wrong ({level:g}) must lie between the price and the stop")
     allowed = {"facts": facts, "plan": n, "definitions": DEFINITIONS}
-    wrong = ungrounded(" ".join([*p["why"], p["wrong_if"]]), allowed)
+    wrong = ungrounded(" ".join([*p["why"], p["wrong_if"], f"{level:g}" if level else ""]), allowed)
     if wrong:
         bad.append("the reasons quote numbers that are not in the facts: " + ", ".join(f"{x:g}" for x in wrong[:4]))
     return bad
