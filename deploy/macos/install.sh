@@ -9,7 +9,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 AGENTS="$HOME/Library/LaunchAgents"
 LOGS="$HOME/Library/Logs/TradingBot"
 DOMAIN="gui/$(id -u)"
-SERVICES=(backend web)
+SERVICES=(backend web autopilot)
 
 plist() { echo "$AGENTS/com.tradingbot.$1.plist"; }
 loaded() { launchctl print "$DOMAIN/com.tradingbot.$1" >/dev/null 2>&1; }
@@ -47,7 +47,7 @@ case "${1:-status}" in
       sed -e "s#__REPO__#$REPO#g" -e "s#__HOME__#$HOME#g" "$REPO/deploy/macos/com.tradingbot.$s.plist.template" > "$(plist "$s")"
     done
     start
-    echo "installed: backend http://localhost:8100, web http://localhost:3100 (the first web start builds it: a minute or two)"
+    echo "installed: backend http://localhost:8100, web http://localhost:3100 (the first web start builds it: a minute or two), autopilot http://localhost:8200"
     ;;
   start) start ;;
   stop) stop; echo "stopped (they start again at the next login unless uninstalled)" ;;

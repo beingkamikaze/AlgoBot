@@ -19,9 +19,15 @@ out by 15:15, tickets for the index future or the ATM option through the normal 
 (GPT-5 has seen past prices), so they always grade low, their only evidence is the desk's forward record, and they are never
 used to choose settings. It and the gold agent do not import each other (a test checks this). Agents never size, approve or
 place orders.
+A fourth exception, the user's choice on 3 Dec 2026: the gold paper autopilot (`backend/app/autopilot/`, its own process on
+port 8200, launchd service `autopilot`). Code, not an agent, confirms every open gold agent idea on its own paper account (a
+Supabase user made for it, id in `backend/data/autopilot.json`): Rs 20,000 at Rs 85/$, 1:100 leverage modelled as margin only,
+its own limits, never the override. It makes no model calls (it reads the main agent's ideas), runs no paper loop (the main
+backend fills its orders) and never trades MT5 or real money.
 
 ## Run and test
 
+- The gold autopilot runs as a third service on port 8200 (see above); it is not a second backend: it runs no loops.
 - The app runs all the time as macOS launchd services (`deploy/macos/install.sh status|stop|start|restart|logs`, `./run.sh`:
   no auto-reload, kept awake with caffeinate, logs in ~/Library/Logs/TradingBot/). Web on 3100, backend on 8100. The preview
   configs "backend" and "web" ATTACH to them; never start a second backend. For development with auto-reload run

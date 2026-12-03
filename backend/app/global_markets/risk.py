@@ -86,6 +86,7 @@ class AccountState:
     realized_month: float = 0.0
     consecutive_losses: int = 0          # losing trades in a row, this trading day
     kill_switch: bool = False
+    leverage: float = 1.0                # 1 = no leverage (your account); the autopilot account models a broker's (3 Dec 2026)
 
     @property
     def open_risk(self) -> float:
@@ -259,8 +260,13 @@ def check(o: OrderRequest, lim: Limits, st: AccountState, now: dt.datetime, pric
     in_use = st.open_value + st.working_value
     if in_use + value > lim.max_position_value + 0.005:
         block.append(f"position value {usd(value)} (plus {usd(in_use)} already in use) is over your cap {usd(lim.max_position_value)}")
-    if value > st.capital + 0.005:
+    if st.leverage <= 1 and value > st.capital + 0.005:
         block.append(f"position value {usd(value)} is more than your capital {usd(st.capital)} (no leverage on paper)")
+    elif st.leverage > 1:
+        margin = (in_use + value) / st.leverage
+        nums["margin"] = round(margin, 2)
+        if margin > st.capital + 0.005:
+            block.append(f"margin {usd(margin)} at 1:{st.leverage:g} leverage is more than your capital {usd(st.capital)}")
 
     if price.last is None or price.age_seconds is None or price.age_seconds > STALE_PRICE:
         block.append("no recent price: the ticket cannot be priced fairly"

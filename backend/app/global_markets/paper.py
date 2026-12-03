@@ -153,6 +153,15 @@ def _with_releases(v: dict, now: dt.datetime, lim: Limits) -> dict:
 
 # ---------------------------------------------------------------- account
 
+def _leverage_of(user_id: str) -> float:
+    """1 for your own paper account (no leverage); the autopilot account's modelled broker leverage (3 Dec 2026)."""
+    try:
+        from app.autopilot import config
+        return config.leverage() if config.user_id() == user_id else 1.0
+    except Exception:  # noqa: BLE001 - no autopilot set up: no leverage
+        return 1.0
+
+
 def ensure_account(user_id: str) -> tuple[dict, dict]:
     d = db()
     acct = d.select("global_accounts", {"user_id": eq(user_id)})
@@ -191,6 +200,7 @@ def account_state(user_id: str, account: dict, now: dt.datetime | None = None) -
     kill = d.select("risk_events", {"user_id": eq(user_id), "kind": eq("global_kill_switch"), "ts": f"gte.{_day_start(day)}"},
                     limit=1)
     st = AccountState(
+        leverage=float(account.get("leverage") or _leverage_of(user_id)),
         capital=round(float(account.get("starting_capital") or 0) + sum(float(t["net_pnl"] or 0) for t in closed), 2),
         open_positions=[OpenPosition(t["symbol"], t["side"], float(t["units"]), float(t["entry"]),
                                      float((t["entry_context"] or {}).get("stop") or t["entry"])) for t in open_],
