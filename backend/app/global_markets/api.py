@@ -390,6 +390,15 @@ async def agent_desk(user: User = Depends(current_user)) -> dict:
             "schedule": schedule.today(now)}
 
 
+@router.get("/agent/latest")
+async def agent_latest(user: User = Depends(current_user)) -> dict:
+    """The newest look, as small as possible: the agent page asks every few seconds and reloads in full when it changes,
+    so a new idea shows within seconds (3 Dec 2026; the page used to reload every 20 seconds)."""
+    rows = await _desk(lambda: db().select("global_agent_ideas", columns="id,kind,state,created_at", order="created_at.desc",
+                                           limit=1))
+    return {"latest": rows[0] if rows else None}
+
+
 @router.get("/agent/ideas/{idea_id}")
 async def agent_idea(idea_id: str, user: User = Depends(current_user)) -> dict:
     """One look in full, with the facts the agent was given."""

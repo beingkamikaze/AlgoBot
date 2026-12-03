@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     global_agent_late_looks: int = 8          # extra looks from 11:00 to 16:00 New York, after the main window (0 = off)
     global_agent_cooldown_minutes: int = 15   # routine triggers (headlines, trend changes, the 15-minute check): one look this often
     global_agent_fast_cooldown_minutes: int = 5   # important triggers (a key level crossed, a big bar, a release, a new session)
+    global_agent_effort: str = "medium"       # how hard the strategist thinks; keep medium: the user will not trade idea quality for speed (3 Dec 2026)
 
     # Telegram approval: ideas and paper tickets on your phone, confirmed with a tap. Make a bot with @BotFather and put
     # its token here; then link your chat from the XAUUSD agent page. Only one backend may run with a token at a time.

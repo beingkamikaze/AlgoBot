@@ -1,7 +1,7 @@
 "use client";
 
 import type { Session } from "@supabase/supabase-js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { confirmedToast, Ticket } from "@/components/global-paper";
 import { TelegramPanel } from "@/components/telegram-panel";
@@ -128,6 +128,26 @@ function Group({ label, g }: { label: string; g: AgentGroup }) {
   );
 }
 
+/** A short two-note chime and a marked tab title for a new trade idea. Browsers allow the sound only after you have clicked
+ *  somewhere on the page once; the title mark always works. */
+function announceIdea() {
+  if (!document.title.startsWith("● New gold idea · ")) document.title = `● New gold idea · ${document.title}`;
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    [880, 1320].forEach((hz, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.18 + 0.16);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.18); o.stop(ctx.currentTime + i * 0.18 + 0.17);
+    });
+    setTimeout(() => ctx.close(), 600);
+  } catch { /* no sound: the title mark still shows */ }
+}
+
 export function GlobalAgentView() {
   const sb = supabase();
   const { toast } = useFeedback();
@@ -145,11 +165,31 @@ export function GlobalAgentView() {
   }, [sb]);
 
   const load = useCallback(() => api<AgentDesk>("/global/agent").then((d) => { setData(d); setNow(Date.now()); setError(null); }).catch((e: Error) => setError(e.message)), []);
+  // a cheap check every 5 s reloads the page as soon as the agent stores a look (it used to wait for a 20-second reload),
+  // and a new trade idea chimes and marks the tab, so the minutes after it appears are not spent unnoticed (3 Dec 2026)
+  const lastSeen = useRef<string | null>(null);
   useEffect(() => {
     if (!session) return;
     load();
-    const id = setInterval(load, 20_000);
-    return () => clearInterval(id);
+    const full = setInterval(load, 30_000);
+    const quick = setInterval(() => {
+      api<{ latest: { id: string; kind: string; state: string } | null }>("/global/agent/latest").then(({ latest }) => {
+        if (!latest) return;
+        const first = lastSeen.current === null;
+        if (latest.id === lastSeen.current) return;
+        lastSeen.current = latest.id;
+        if (first) return;
+        load();
+        if (latest.kind === "trade" && latest.state === "new") announceIdea();
+      }).catch(() => {});
+    }, 5_000);
+    const seen = () => { if (!document.hidden) document.title = document.title.replace(/^● New gold idea · /, ""); };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("focus", seen);
+    return () => {
+      clearInterval(full); clearInterval(quick);
+      document.removeEventListener("visibilitychange", seen); window.removeEventListener("focus", seen);
+    };
   }, [session, load]);
 
   if (session === undefined) return <PageLoading />;

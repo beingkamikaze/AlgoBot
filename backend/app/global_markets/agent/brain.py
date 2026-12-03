@@ -15,6 +15,7 @@ import json
 
 from app.ai.client import chat_json, strict_object
 from app.ai.grounding import ungrounded
+from app.config import get_settings
 
 SETUPS = ["breakout", "pullback", "reversal", "range edge", "other"]
 MIN_REWARD_RISK = 1.5
@@ -95,9 +96,19 @@ def _dump(x) -> str:
     return json.dumps(x, default=str, ensure_ascii=False)
 
 
+EFFORTS = ("minimal", "low", "medium", "high")
+
+
+def strategist_effort() -> str:
+    """How hard GPT-5 thinks before an idea (GLOBAL_AGENT_EFFORT, "medium"). It takes 60-90 s a look. On 3 Dec 2026 the user
+    chose not to lower it for speed: a faster trade is not a more profitable one, so idea quality comes first."""
+    e = str(get_settings().global_agent_effort).strip().lower()
+    return e if e in EFFORTS else "medium"
+
+
 def strategist(facts: dict, call=chat_json) -> dict:
     return call(STRATEGIST, _dump(facts), STRATEGIST_SCHEMA, name="global_agent_strategist", purpose="global_agent",
-                effort="medium", max_tokens=8000)
+                effort=strategist_effort(), max_tokens=8000)
 
 
 def reviewer(facts: dict, proposal: dict, call=chat_json) -> dict:
