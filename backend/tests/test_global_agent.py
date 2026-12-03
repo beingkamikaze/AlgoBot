@@ -298,3 +298,10 @@ def test_no_look_is_spent_on_stale_prices_after_a_sleep(fdb):
     assert "minutes old" in desk.state["status"] and fdb.tables.get("global_agent_ideas", []) == []
     with pytest.raises(desk.AgentError, match="minutes old"):
         desk.think(later, force=True, bars_by_tf=market(NOW), headlines=[], call=model)
+
+
+def test_the_idea_minutes_start_when_it_appears_not_when_the_look_began(fdb, monkeypatch):
+    clock = iter([1000.0, 1090.0])                                     # the two model calls took 90 seconds
+    monkeypatch.setattr(desk.time, "monotonic", lambda: next(clock))
+    idea = look(NOW, FakeModel(buy(path(NOW - dt.timedelta(minutes=1)))))
+    assert dt.datetime.fromisoformat(idea["expires_at"]) == NOW + dt.timedelta(minutes=desk.IDEA_MINUTES, seconds=90)

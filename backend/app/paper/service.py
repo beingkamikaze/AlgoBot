@@ -257,7 +257,7 @@ def expire_stale_proposals(now: dt.datetime) -> int:
 
 def propose(user_id: str, email: str | None, *, symbol: str, side: str, stop: float, target: float | None,
             qty: int | None = None, limit: float | None = None, source: str = "manual",
-            card: dict | None = None) -> dict:
+            card: dict | None = None, extra: dict | None = None) -> dict:
     """Make a ticket: price, size and the risk verdict. Nothing is placed until approve()."""
     with _lock:
         acct, lim_row = ensure_account(user_id, email)
@@ -325,6 +325,7 @@ def propose(user_id: str, email: str | None, *, symbol: str, side: str, stop: fl
                   "target": target, "leg": "entry", "source": source, "last_price": last,
                   "strategy": (card or {}).get("strategy_id"), "strategy_version": (card or {}).get("strategy_version"),
                   "manage": (((card or {}).get("explanation") or {}).get("plan") or {}).get("management")}
+        params.update(extra or {})                       # e.g. the NSE agent's idea id and its name as the strategy
         same = _waiting_twin(d, user_id, params, ("symbol", "side", "stop", "target", "qty"))
         if same:
             return same
@@ -336,7 +337,7 @@ def propose(user_id: str, email: str | None, *, symbol: str, side: str, stop: fl
 
 def propose_structure(user_id: str, email: str | None, *, underlying: str, template: str, params: dict | None = None,
                       expiry: dt.date | None = None, exit_overrides: dict | None = None, source: str = "manual",
-                      card: dict | None = None) -> dict:
+                      card: dict | None = None, extra: dict | None = None) -> dict:
     """A ticket for an option structure: legs priced from the chain, exits planned, risk verdict. Nothing is placed."""
     with _lock:
         acct, lim_row = ensure_account(user_id, email)
@@ -366,6 +367,7 @@ def propose_structure(user_id: str, email: str | None, *, underlying: str, templ
                       "build_params": params or {}, "exit_overrides": exit_overrides or {}, "exits": exits,
                       "structure": {k: v_ for k, v_ in s_.to_dict().items() if k != "payoff"},
                       "strategy": (card or {}).get("strategy_id"), "strategy_version": (card or {}).get("strategy_version")}
+        params_out.update(extra or {})
         same = _waiting_twin(d, user_id, params_out, ("symbol", "template", "qty", "exit_overrides"))
         if same:
             return {**same, "payoff": s_.payoff}

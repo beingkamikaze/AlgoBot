@@ -300,14 +300,14 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
 
 def _decide(now: dt.datetime, facts: dict, why: list[str], source: str, call) -> dict:
     facts = {**facts, "looked_because": why}           # what made the watcher call the agent now
+    started = time.monotonic()
     p = brain.strategist(facts, call)
     row = {"symbol": SYMBOL, "price_source": source, "ref_price": facts["price"]["last"], "triggers": why, "facts": facts,
            "proposal": p, "model": chat_model()}
     if p["decision"] != "trade" or p["side"] == "none":
         row.update(kind="pass", state="passed")
         return db().insert(TABLE, row)[0]
-    row.update(kind="trade", side=p["side"], setup=p["setup"], stop=round(p["stop"], 2), target=round(p["target"], 2),
-               expires_at=_iso(now + dt.timedelta(minutes=IDEA_MINUTES)))
+    row.update(kind="trade", side=p["side"], setup=p["setup"], stop=round(p["stop"], 2), target=round(p["target"], 2))
     bad = brain.rule_check(facts, p)
     if bad:
         row.update(state="vetoed", review={"by": "rules", "verdict": "reject", "concerns": bad,
@@ -317,6 +317,9 @@ def _decide(now: dt.datetime, facts: dict, why: list[str], source: str, call) ->
         r = brain.reviewer(facts, p, call)
         row.update(review={"by": "reviewer", **r}, state="vetoed" if r["verdict"] == "reject" else "new")
     row["proposal"] = {**p, "plan": brain.plan(facts, p)}
+    # the idea's minutes start when it appears (after both model calls, 3 Dec 2026), not when the look began
+    shown = now + dt.timedelta(seconds=time.monotonic() - started)
+    row["expires_at"] = _iso(shown + dt.timedelta(minutes=IDEA_MINUTES))
     stored = db().insert(TABLE, row)[0]
     log.info("agent idea %s %s (%s)", p["side"], SYMBOL, stored["state"])
     _tell(stored)

@@ -13,6 +13,12 @@ used to choose settings. A second exception, the user's choice on 22 Nov 2026: t
 up trades from the live market, a reviewer agent and code checks can veto, the risk engine sizes, the user confirms. Its ideas
 cannot be backtested (the model has seen past prices), so they always grade low, their only evidence is the desk's forward
 record, and they are never used to choose settings. Since 30 Nov 2026 (the user's choice, aiming for round-the-clock coverage) it watches from the 18:00 New York reopen to 16:00 New York, with separate look allowances for the Asian, main and late hours. Agents never size, approve or place orders.
+A third exception, the user's choice on 3 Dec 2026: the NSE agent desk (`backend/app/nse_agent/`, paper only), modelled on the
+gold agent for NIFTY and BANKNIFTY (stocks can be added to `desk.UNDERLYINGS` later): looks 09:20 to 14:45 IST on Kite prices,
+out by 15:15, tickets for the index future or the ATM option through the normal paper path. Its ideas cannot be backtested
+(GPT-5 has seen past prices), so they always grade low, their only evidence is the desk's forward record, and they are never
+used to choose settings. It and the gold agent do not import each other (a test checks this). Agents never size, approve or
+place orders.
 
 ## Run and test
 

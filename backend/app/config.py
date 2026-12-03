@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     global_agent_fast_cooldown_minutes: int = 5   # important triggers (a key level crossed, a big bar, a release, a new session)
     global_agent_effort: str = "medium"       # how hard the strategist thinks; keep medium: the user will not trade idea quality for speed (3 Dec 2026)
 
+    # The NSE agent (paper): GPT-5 watches NIFTY and BANKNIFTY from 09:20 to 14:45 IST and proposes trades for you to confirm
+    nse_agent_enabled: bool = True
+    nse_agent_looks_per_day: int = 30         # each look is one strategist call (plus a reviewer call for a trade idea)
+    nse_agent_cooldown_minutes: int = 15      # routine triggers (trend changes, a new day high or low, the 15-minute check)
+    nse_agent_fast_cooldown_minutes: int = 5  # important triggers (a key level crossed, a big bar, a VIX jump)
+
     # Telegram approval: ideas and paper tickets on your phone, confirmed with a tap. Make a bot with @BotFather and put
     # its token here; then link your chat from the XAUUSD agent page. Only one backend may run with a token at a time.
     goldapi_ws_key: str = ""                  # GoldAPI.io WebSocket key (dashboard): live gold every ~2 s on the free plan

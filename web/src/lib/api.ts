@@ -187,6 +187,20 @@ export type AgentDesk = {
   record: { looks: number; all: AgentGroup; passed_checks: AgentGroup; vetoed: AgentGroup; you_took: AgentGroup; note: string };
 };
 
+export type NseAgentIdea = Omit<AgentIdea, "price_source" | "your_ticket" | "estimate" | "rules_agree" | "rules_conflict" | "symbol"> & {
+  symbol: string | null; price_source: string; your_ticket?: PaperOrder["state"] | null;
+  proposal: AgentIdea["proposal"] & { underlying?: string };
+  outcome: (AgentIdea["outcome"] & { cost_points?: number }) | null;
+};
+export type NseAgentDesk = {
+  ideas: NseAgentIdea[]; market_open: boolean; in_hours: boolean; hours: string; underlyings: string[]; enabled: boolean;
+  ai_ready: boolean; looks_per_day: number; paused: boolean; extra_looks: number; more_step: number; cooldown_minutes: number;
+  idea_minutes: number;
+  state: { status: string; error: string | null; last_look: string | null; looks_today: number };
+  record: { looks: number; all: AgentGroup; passed_checks: AgentGroup; vetoed: AgentGroup; you_took: AgentGroup;
+    by_underlying: Record<string, AgentGroup>; note: string };
+};
+
 export type TelegramStatus = {
   configured: boolean; bot_username: string | null; linked: boolean; username: string | null; linked_at: string | null;
   loop: string | null; error: string | null;

@@ -22,6 +22,7 @@ from app.auth import current_user
 from app.config import get_settings
 from app.db import DBError
 from app.global_markets.api import router as global_router
+from app.nse_agent.api import router as nse_agent_router
 from app.telegram.api import router as telegram_router
 from app.global_markets.data.backfill import BackfillThread
 from app.market import nse
@@ -70,6 +71,11 @@ async def lifespan(app: FastAPI):
         from app.global_markets.monitor import MonitorLoop
         global_monitor = MonitorLoop()             # every open gold trade read against the live chart; alerts, no trading
         global_monitor.start()
+    nse_agent = None
+    if get_settings().supabase_service_role_key:
+        from app.nse_agent.desk import AgentLoop as NseAgentLoop
+        nse_agent = NseAgentLoop()                 # the NSE agent: NIFTY / BANKNIFTY ideas 09:20-14:45 IST; you confirm
+        nse_agent.start()
     mt5_sync = None
     if get_settings().supabase_service_role_key and get_settings().mt5_bridge_url and get_settings().mt5_bridge_token:
         from app.global_markets.mt5.desk import SyncLoop
@@ -114,6 +120,8 @@ async def lifespan(app: FastAPI):
         global_scan.stop()
     if global_agent:
         global_agent.stop()
+    if nse_agent:
+        nse_agent.stop()
     if global_monitor:
         global_monitor.stop()
     if loop:
@@ -141,6 +149,7 @@ def create_app() -> FastAPI:
     app.include_router(monitor_router, prefix="/api")
     app.include_router(forward_router, prefix="/api")
     app.include_router(global_router, prefix="/api")
+    app.include_router(nse_agent_router, prefix="/api")
     app.include_router(telegram_router, prefix="/api")
 
     @app.exception_handler(DBError)

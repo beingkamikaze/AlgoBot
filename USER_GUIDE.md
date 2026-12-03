@@ -72,6 +72,26 @@ The sidebar groups the screens by what you are doing.
 
 ### Trade
 
+**NSE agent** (added 3 Dec 2026, paper only): GPT-5 watches NIFTY and BANKNIFTY on live Kite prices from 09:20 to 14:45 IST
+on trading days (nothing new after that; every trade is out by 15:15). It needs a Kite login today: on Yahoo's delayed prices
+it does not look. Code measures the facts it sees: the trend on 5-minute, 15-minute and hourly bars, VWAP (from the futures'
+volume, moved onto the index by the basis), today's high and low, the 09:15-09:30 opening range, the gap from yesterday's
+close, yesterday's high, low and close, big bars, India VIX, the nearest expiry's put-call ratio, max pain, ATM implied
+volatility and open interest with today's change near the money (Kite's chain, NSE's as the fallback), and today's signals
+from the tested rule strategies (background only: they all lose after charges). It looks when the index crosses one of those
+levels or VWAP, a big bar prints, a possible turn shows, a trend turns, VIX jumps 5%, a rule strategy signals, or 15 minutes
+pass. It proposes one trade on one index (side, stop and target as index levels, plain reasons) or passes, its normal answer.
+App checks turn down a stop on the wrong side or too close or far (0.8 to 4 typical 5-minute moves), a reward under 1.5 times
+the risk, or reasons quoting numbers not in the facts; a reviewer agent can turn an idea down but never approve it. An idea
+lasts 10 minutes. **Paper ticket: future** makes a ticket for the current index future (the idea's levels moved by the basis);
+**Paper ticket: ATM call / put** buys the at-the-money option, which exits when the index crosses the stop or target. Both are
+refused if the index has moved more than 0.3 of the idea's risk. The risk check sizes the ticket from your limits and can
+block it; you confirm it (the paper-only override applies as usual). At most 30 looks a day (`NSE_AGENT_LOOKS_PER_DAY`),
+spaced 5 minutes after an important trigger and 15 after a routine one; "+4 looks", "Pause watching" and "Ask the agent now"
+work as on the XAUUSD agent. The track record shows how every idea would have ended by 15:15 if taken, less one futures lot's
+charges and slippage. The ideas are untested and grade low; they are never used to choose strategy settings. Needs
+`supabase/migrations/0013_nse_agent.sql` run once.
+
 **Signals**: find trades. This is where most trades start. It has two modes (top right).
 
 **All strategies** (the default): opens with a ranked list, no choices needed.
