@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse
 from app.autopilot import config, worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)        # one line per database request every 5 s would fill the log
 pilot: worker.Autopilot | None = None
 SETUP: dict = {}
 

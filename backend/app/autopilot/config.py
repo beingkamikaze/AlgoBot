@@ -14,6 +14,9 @@ LEVERAGE = 100                  # a common retail broker leverage on gold; paper
 LIMITS = {                      # the user's choice on 3 Dec 2026 (suggested, then accepted)
     "max_loss_per_trade": 20, "max_daily_loss": 60, "max_weekly_loss": 150, "max_monthly_loss": 300,
     "max_trades_per_day": 25, "max_consecutive_losses": 5, "max_open_positions": 1, "max_position_value": 8000,
+    # the same hours as your account and the agent's watch (the reopen evening before to 16:00 New York, flat by 16:30); the
+    # default window (08:00 London to 11:00 New York) turned down its first idea, at 21:34 IST on 3 Dec 2026
+    "entry_start_london": "23:00:00", "entry_end_new_york": "16:00:00", "flat_by_new_york": "16:30:00",
 }
 
 

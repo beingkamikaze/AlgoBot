@@ -47,7 +47,8 @@ def setup() -> dict:
     d = paper.db()
     if float(acct.get("starting_capital") or 0) != config.capital_usd():
         d.update("global_accounts", {"user_id": eq(uid)}, {"starting_capital": config.capital_usd()})
-    want = {k: v for k, v in config.LIMITS.items() if float(lim.get(k) or 0) != float(v)}
+    want = {k: v for k, v in config.LIMITS.items() if str(lim.get(k)) != str(v) and not
+            (isinstance(v, (int, float)) and lim.get(k) is not None and float(lim[k]) == float(v))}
     if want:
         d.update("global_limits", {"user_id": eq(uid)}, want)
     return {"user_id": uid, "capital_usd": config.capital_usd(), "leverage": config.leverage(), "limits": config.LIMITS}
