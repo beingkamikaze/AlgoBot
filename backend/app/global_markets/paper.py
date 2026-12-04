@@ -447,7 +447,7 @@ def propose(user_id: str, *, symbol: str, side: str, stop: float, target: float 
                   "sized_by_app": sized, "why": why.strip()[:300]}
         if planned:
             params.update(type="STOP" if planned["type"] == "stop" else "LIMIT", planned=planned["type"], trigger=limit,
-                          max_fill=cap, expire_seconds=PLANNED_SECONDS)
+                          max_fill=cap, expire_seconds=int(planned.get("expire_seconds") or PLANNED_SECONDS))
         if signal:
             params["signal_id"] = signal["id"]
         if idea:

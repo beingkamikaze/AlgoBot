@@ -22,9 +22,9 @@ from pathlib import Path
 from app.ai.client import AIError, chat_json, chat_model
 from app.config import get_settings
 from app.db import db, eq
-from app.global_markets import news, news_tags, paper
+from app.global_markets import macro, news, news_tags, paper
 from app.global_markets.agent import brain, snapshot
-from app.global_markets.clock import NEW_YORK, TradingWindow, day_window, market_status, session_bounds, trading_day
+from app.global_markets.clock import IST, NEW_YORK, TradingWindow, day_window, market_status, session_bounds, trading_day
 from app.global_markets.costs import DEFAULT_SPREAD, CostModel
 from app.global_markets.data import feed, fred, positioning
 
@@ -217,8 +217,17 @@ def _headlines(symbol: str) -> list[dict]:
 
 # ---------------------------------------------------------------- one look
 
+def _live(source: str) -> tuple[float, float, str] | None:
+    """The live gold price for a look: GoldAPI's stream, else Twelve Data's latest price (at most one call a minute, and only
+    when the agent is about to look, so it costs a few calls a day). None for futures or with no fresh price."""
+    if source != "spot":
+        return None
+    q = feed.watch_quote(SYMBOL)
+    return (q.price, q.at, q.provider) if q else None
+
+
 def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: dict | None = None,
-          headlines: list[dict] | None = None, call=chat_json) -> dict | None:
+          headlines: list[dict] | None = None, call=chat_json, live: tuple[float, float, str] | None = None) -> dict | None:
     """Look at the market if something happened (or if `force`). Returns the stored idea, or None if it did not look."""
     now = now or _now()
     s = get_settings()
@@ -283,7 +292,18 @@ def think(now: dt.datetime | None = None, *, force: bool = False, bars_by_tf: di
             state.update(status=f"resting: {label} {cap} looks are used (press +{MORE_STEP} looks for more, or Ask the agent now)",
                          looks_today=used)
             return None
-        state.update(last_facts=facts, last_look=now)
+        q = live if live is not None or bars_by_tf is not None else _live(source)
+        if q is not None and q[1] > now.timestamp() - STALE_PRICE_SECONDS:
+            behind = snapshot.lagging(facts, q[0])
+            if behind:                        # 4 Dec 2026: no look spent reasoning on a market that has moved on
+                state.update(status=f"waiting: {behind}; looking again once the bars catch up")
+                if force:
+                    raise AgentError(f"{behind}. Ask again in a minute, once the bars catch up")
+                return None
+            state.update(last_facts=facts, last_look=now)
+            facts = snapshot.with_live(facts, q[0], q[1], now, q[2])
+        else:
+            state.update(last_facts=facts, last_look=now)
         try:
             idea = _decide(now, facts, why, source, call)
         except AIError as e:
@@ -361,10 +381,39 @@ def card_source(idea: dict) -> dict:
     return {"strategy": f"Gold agent idea ({idea.get('setup') or 'other'}, untested)", "confidence": CONFIDENCE}
 
 
+RELEASE_BLACKOUT = dt.timedelta(minutes=60)   # no gold agent entry in the hour before a top-tier US release (4 Dec 2026)
+MIN_PLANNED_SECONDS = 5 * 60                   # a planned order cut shorter than this by a blackout is not worth placing
+
+
+def release_blackout(now: dt.datetime) -> str | None:
+    """Why a gold agent entry may not happen now: a "high" release (CPI, jobs, Fed decision) within the next hour.
+
+    4 Dec 2026, the user's choice: a buy filled at 17:52 IST and was stopped at 18:34 by the sell-off before the 19:00 jobs
+    report; the reviewer had named the release, but nothing could refuse on it. Desks stay flat before these. A risk rule for
+    agent tickets only (they cannot be backtested); no strategy's settings change."""
+    for e in macro.between(now, now + RELEASE_BLACKOUT):
+        if e.level == "high":
+            mins = max(0, round((e.at - now).total_seconds() / 60))
+            return (f"a major US release is close: {e.name} at {e.at.astimezone(IST):%H:%M} IST, in {mins} min. Gold agent "
+                    f"entries are refused in the {int(RELEASE_BLACKOUT.total_seconds() // 60)} minutes before it, when "
+                    "price often jumps through stops")
+    return None
+
+
+def planned_life(now: dt.datetime) -> int:
+    """How long a planned order may wait: its usual hour, cut so it cannot fill inside a coming release blackout."""
+    life = paper.PLANNED_SECONDS
+    for e in macro.between(now, now + RELEASE_BLACKOUT + dt.timedelta(seconds=life)):
+        if e.level == "high":
+            life = min(life, int((e.at - RELEASE_BLACKOUT - now).total_seconds()))
+    return life
+
+
 REFUSED = "gold_idea_refused"      # risk_events kind: why an idea's ticket was refused (3 Dec 2026, the missed-ideas count)
 REFUSAL_KINDS = (                  # (start of the message, kind): "late" kinds are the market moving on before you could act
     ("price has moved", "late"), ("price has run past the most", "late"), ("this idea has already failed", "failed"),
     ("price is only", "too_close"), ("this idea has expired", "expired"), ("this idea was turned down", "vetoed"),
+    ("a major US release is close", "news"),
 )
 
 
@@ -395,6 +444,8 @@ def _ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
         raise AgentError("this idea was turned down by the checks: it cannot become a ticket")
     if idea["state"] != "new" or (idea.get("expires_at") and idea["expires_at"] < _iso(now)):
         raise AgentError(f"this idea has expired: ideas last {IDEA_MINUTES} minutes")
+    if blocked := release_blackout(now):
+        raise AgentError(blocked)
     px = paper.live_price_info(idea["symbol"], idea["price_source"], now)
     if px.last is None:
         raise AgentError("no price right now")
@@ -417,10 +468,16 @@ def _ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
                          f"{paper.IDEA_MIN_STOP_TYPICAL * float(typical):.2f})")
     why = "; ".join(prop.get("why") or [])[:300]
     target = float(idea["target"])
+    life = planned_life(now)
+    if planned and life < MIN_PLANNED_SECONDS:
+        e = next(x for x in macro.between(now, now + RELEASE_BLACKOUT * 2) if x.level == "high")
+        raise AgentError(f"a major US release is close: {e.name} at {e.at.astimezone(IST):%H:%M} IST. A planned order could "
+                         "only fill inside the hour before it, when gold agent entries are refused")
     try:     # capped where the target still pays 1.5 times the risk, on the agent's own levels (3 Dec 2026)
         return paper.propose(user_id, symbol=idea["symbol"], side=idea["side"], stop=stop, target=target, why=why, now=now,
                              idea=idea, cap=paper.max_entry(idea["side"], stop, target, brain.MIN_REWARD_RISK),
-                             planned={"type": prop["entry"], "price": float(prop["entry_price"])} if planned else None)
+                             planned={"type": prop["entry"], "price": float(prop["entry_price"]),
+                                      "expire_seconds": life} if planned else None)
     except paper.PaperError as e:
         raise AgentError(str(e))
 

@@ -6,7 +6,8 @@ Why an idea was not taken, first match wins:
   not_confirmed    a ticket was made but not confirmed, or the risk check blocked it at confirm (your approval);
   refused_late     the app refused the ticket because price had already moved on (past the most the idea was worth;
                    before 4 Dec 2026 also a fixed drift limit): the delay between the idea and your click;
-  refused_broken   the app refused it because the idea had already failed, was too close to its stop, or had expired;
+  refused_broken   the app refused it because the idea had already failed, was too close to its stop, had expired, or
+                   came in the hour before a major US release (from 4 Dec 2026);
   never_tried      no ticket was asked for at all.
 
 "Would have made money" is the scorekeeper's result: the idea taken at the next minute's open after it appeared, with the
@@ -31,7 +32,7 @@ REASONS: dict[str, tuple[str, str]] = {          # id -> (label, whose delay)
     "late_fill": ("Confirmed, but price ran away before it filled", "execution"),
     "not_confirmed": ("Ticket made, not confirmed (or blocked at confirm)", "your approval"),
     "refused_late": ("Refused: price had already moved on", "the delay before you could act"),
-    "refused_broken": ("Refused: the idea had failed, sat on its stop or expired", "the idea itself"),
+    "refused_broken": ("Refused: the idea had failed, sat on its stop, expired or met a release blackout", "the idea itself"),
     "never_tried": ("No ticket asked for", "your approval"),
 }
 

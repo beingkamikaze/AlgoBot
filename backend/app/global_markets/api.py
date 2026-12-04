@@ -417,11 +417,14 @@ def _ideas_now(user_id: str) -> dict:
         return {}
     lim = (db().select("global_limits", {"user_id": eq(user_id)}) or [None])[0]
     out = {}
+    blackout = desk.release_blackout(dt.datetime.now(dt.timezone.utc))
     for i in live:
         px = paper.live_price_info(i["symbol"], i["price_source"])
         out[i["id"]] = paper.idea_now(i, lim, px.last, px.age_seconds, bars=paper.bars(i["symbol"], i["price_source"]),
                                       m5=feed.series(i["symbol"], "5m", i["price_source"]).bars,
                                       typical=float(i["typical"]) if i.get("typical") else None)
+        if out[i["id"]] and blackout:          # the ticket would be refused: the line says so, as it says for the other refusals
+            out[i["id"]].update(worth_it=False, blackout=blackout)
     return out
 
 

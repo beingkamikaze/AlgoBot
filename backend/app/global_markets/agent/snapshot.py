@@ -117,6 +117,31 @@ def build(now: dt.datetime, bars_by_tf: dict[str, list[Bar]], *, source: str, he
     return facts
 
 
+LAG_TYPICAL = 2.0     # the bars are "behind" when the live price is this many typical 5-minute moves from the last bar's close
+
+
+def with_live(facts: dict, price: float, at: float, now: dt.datetime, source: str) -> dict:
+    """The facts with the live price as the price the agent reasons on (4 Dec 2026). Before, `price.last` was the last closed
+    1-minute bar's close: at 19:02 IST, two minutes after the jobs report, the agent reasoned on 3,637.70, a bar from 18:58,
+    while gold was near 3,700. The bar's close stays in the facts as `last_bar_close`; levels, trends and bars are unchanged."""
+    p = facts["price"]
+    return {**facts, "price": {"last": _r(price), "live": True, "source": source,
+                               "age_seconds": max(0, int(now.timestamp() - at)),
+                               "last_bar_close": p["last"], "bar_closed_ny": p["bar_closed_ny"],
+                               "bar_age_seconds": p["age_seconds"],
+                               "note": "last is the live price; levels, trends and bars are from closed bars up to bar_closed_ny"}}
+
+
+def lagging(facts: dict, price: float) -> str | None:
+    """Why the bars do not describe the market right now: the live price is far from the last bar's close."""
+    p, atr = facts["price"], facts.get("typical_5m_move")
+    gap = abs(price - p["last"])
+    if not atr or gap <= LAG_TYPICAL * atr:
+        return None
+    return (f"the bars are behind the live price: live {price:,.2f}, last closed bar {p['last']:,.2f} "
+            f"({p['bar_closed_ny']} New York), {gap:,.2f} apart, about {gap / atr:.1f} typical moves")
+
+
 def _turns(prev: dict, cur: dict, p: float | None, c: float | None, atr: float | None) -> list[str]:
     """Possible turns, added 2 Dec 2026 after a $33 fall from the day's high drew no look: a steady slide crosses no level,
     makes no new low and has no single big bar.

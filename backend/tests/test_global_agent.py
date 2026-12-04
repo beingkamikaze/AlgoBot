@@ -409,3 +409,88 @@ def test_a_planned_idea_becomes_a_waiting_order(both):
     clock["now"] = NOW + dt.timedelta(minutes=9)                              # price 4003.8: past a "now" idea's cap
     p = desk.ticket("u1", idea["id"], clock["now"])["params"]
     assert (p["type"], p["trigger"], p["planned"]) == ("STOP", 4004.9, "stop")
+
+
+# ---------------------------------------------------------------- no entries before a major US release (4 Dec 2026)
+
+def _release_at(monkeypatch, at: dt.datetime, level: str = "high"):
+    from app.global_markets import macro
+    ev = macro.Event("US jobs report (NFP)", at, "the monthly jobs report", level)
+    monkeypatch.setattr(macro, "EVENTS", [ev])
+
+
+def test_the_real_calendar_blacks_out_the_hour_before_the_4_dec_jobs_report():
+    """19:00 IST jobs report: the losing buy filled at 17:52 (68 minutes before, outside the hour) and was stopped at 18:34."""
+    assert desk.release_blackout(dt.datetime(2026, 12, 4, 12, 22, tzinfo=UTC)) is None              # 17:52 IST
+    msg = desk.release_blackout(dt.datetime(2026, 12, 4, 12, 31, tzinfo=UTC))                        # 18:01 IST
+    assert msg.startswith("a major US release is close") and "19:00 IST, in 59 min" in msg
+    assert desk.planned_life(dt.datetime(2026, 12, 4, 11, 43, tzinfo=UTC)) == 47 * 60                # 17:13 IST: until 18:00
+
+
+def test_a_ticket_is_refused_in_the_hour_before_a_major_release_and_the_reason_is_recorded(both, monkeypatch):
+    fdb, clock = both
+    idea = look(NOW, FakeModel(strategist=buy(4002.9)))
+    _release_at(monkeypatch, NOW + dt.timedelta(minutes=41))
+    with pytest.raises(desk.AgentError, match="major US release is close: US jobs report"):
+        desk.ticket("u1", idea["id"], NOW + dt.timedelta(minutes=1))
+    assert fdb.select("risk_events")[-1]["detail"]["kind"] == "news"
+
+
+def test_a_medium_release_does_not_block(both, monkeypatch):
+    fdb, clock = both
+    idea = look(NOW, FakeModel(strategist=buy(4002.9)))
+    _release_at(monkeypatch, NOW + dt.timedelta(minutes=20), level="medium")
+    assert desk.ticket("u1", idea["id"], NOW + dt.timedelta(minutes=1))["state"] == "proposed"
+
+
+def test_a_release_over_an_hour_away_does_not_block(both, monkeypatch):
+    fdb, clock = both
+    idea = look(NOW, FakeModel(strategist=buy(4002.9)))
+    _release_at(monkeypatch, NOW + dt.timedelta(minutes=63))
+    assert desk.ticket("u1", idea["id"], NOW + dt.timedelta(minutes=1))["state"] == "proposed"
+
+
+PLANNED = {**buy(4002.9, stop_off=4, target_off=14), "entry": "stop", "entry_price": 4004.9}
+
+
+def test_a_planned_order_stops_waiting_where_the_blackout_starts(both, monkeypatch):
+    fdb, clock = both
+    idea = look(NOW, FakeModel(strategist=PLANNED))
+    _release_at(monkeypatch, NOW + dt.timedelta(minutes=91))         # blackout from NOW + 31
+    assert desk.ticket("u1", idea["id"], NOW + dt.timedelta(minutes=1))["params"]["expire_seconds"] == 30 * 60
+
+
+def test_a_planned_order_that_could_only_wait_minutes_is_refused(both, monkeypatch):
+    fdb, clock = both
+    idea = look(NOW, FakeModel(strategist=PLANNED))
+    _release_at(monkeypatch, NOW + dt.timedelta(minutes=64))         # it could only wait 3 minutes
+    with pytest.raises(desk.AgentError, match="could only fill inside the hour before it"):
+        desk.ticket("u1", idea["id"], NOW + dt.timedelta(minutes=1))
+
+
+# ---------------------------------------------------------------- the live price (4 Dec 2026)
+
+def test_the_agent_reasons_on_the_live_price_and_keeps_the_bar_close(fdb):
+    model = FakeModel(strategist=buy(4003.4))
+    live = (4003.4, NOW.timestamp() - 3, "GoldAPI")                     # the last 1-minute close is 4002.9
+    idea = desk.think(NOW, force=True, bars_by_tf=market(NOW), headlines=[], call=model, live=live)
+    p = idea["facts"]["price"]
+    assert (p["last"], p["live"], p["last_bar_close"], p["age_seconds"]) == (4003.4, True, 4002.9, 3)
+    assert idea["ref_price"] == 4003.4
+
+
+def test_no_look_is_spent_while_the_bars_are_behind_a_fast_market(fdb):
+    """19:02 IST: the agent reasoned on 3,637.70 from 18:58 while gold was near 3,700 after the jobs report."""
+    model = FakeModel(strategist=buy(4002.9))
+    far = (4002.9 + 40, NOW.timestamp() - 2, "GoldAPI")
+    assert desk.think(NOW, bars_by_tf=market(NOW), headlines=[], call=model, live=far) is None
+    assert "bars are behind the live price" in desk.state["status"] and fdb.tables.get("global_agent_ideas", []) == []
+    with pytest.raises(desk.AgentError, match="bars are behind"):
+        desk.think(NOW, force=True, bars_by_tf=market(NOW), headlines=[], call=model, live=far)
+    assert desk.state["last_look"] is None                               # nothing spent: the next pass may look
+
+
+def test_the_live_price_comes_from_the_feed_s_quote(monkeypatch):
+    from app.global_markets.data import feed as gold_feed
+    monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": gold_feed.Quote(4003.1, 1000.0, "GoldAPI"))
+    assert desk._live("spot") == (4003.1, 1000.0, "GoldAPI") and desk._live("futures") is None

@@ -22,8 +22,10 @@ Sources, checked 10 Nov 2026 (CPI, jobs, FOMC) and 30 Nov 2026 (the rest):
 Fed speeches have no fixed schedule and are not listed. Add the next year's dates when the agencies publish them;
 `coverage_ends()` says when the lists run out.
 
-Used for warnings on tickets, the monitor, the agent's facts, why cards and post-mortems. It is not a trading rule: a no-entry
-window for strategies would make a new strategy version (plan section 4) and is not applied here.
+Used for warnings on tickets, the monitor, the agent's facts, why cards and post-mortems. It is not a trading rule for strategies:
+a no-entry window for them would make a new strategy version (plan section 4) and is not applied here. The one rule it feeds
+is for gold agent tickets (agent/desk.py `release_blackout`, 4 Dec 2026, the user's choice): no entry in the hour before a
+"high" release.
 """
 
 from __future__ import annotations

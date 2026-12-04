@@ -36,6 +36,7 @@ type IdeaNow = {
   max_entry: number; worth_it: boolean; min_reward_risk: number; limit?: number; lots?: number; loss_at_stop?: number; gain_at_target?: number;
   failed?: string | null; too_close?: boolean; stop_distance?: number; min_stop_distance?: number | null;
   planned?: "stop" | "limit"; trigger?: number; distance?: number; reached?: boolean;
+  blackout?: string | null;
 };
 
 function PlannedNow({ n, side }: { n: IdeaNow; side: string }) {
@@ -52,7 +53,8 @@ function PlannedNow({ n, side }: { n: IdeaNow; side: string }) {
           make <span className="num font-semibold text-up">${n.gain_at_target?.toFixed(2)}</span> if it fills there</span>
       ) : null}
       <span className={`basis-full text-2xs ${n.worth_it ? "text-subtle" : "text-warn"}`}>
-        {n.failed ? `Already failed: ${n.failed}. The idea is over.`
+        {n.blackout ? `Refused for now: ${n.blackout}.`
+          : n.failed ? `Already failed: ${n.failed}. The idea is over.`
           : n.reached ? `Price already reached ${px(n.trigger!)}: the planned order is no longer needed, and entering now would be a late entry.`
           : `The ticket is a ${n.planned} order: you confirm it now, and it fills only if price gets there within 60 minutes. The delay before you can click stops mattering.`}
       </span>
@@ -76,7 +78,9 @@ function EnterNow({ n, side }: { n: IdeaNow; side: string }) {
           make <span className="num font-semibold text-up">${n.gain_at_target?.toFixed(2)}</span> at a {px(n.limit!)} limit</span>
       ) : null}
       <span className={`basis-full text-2xs ${n.worth_it ? "text-subtle" : "text-warn"}`}>
-        {n.failed
+        {n.blackout
+          ? `Refused for now: ${n.blackout}.`
+          : n.failed
           ? `Already failed: ${n.failed}. The idea is over; wait for a new one.`
           : n.too_close
             ? `Too close to the stop: ${px(n.stop_distance ?? 0)} away, inside ordinary noise (the agent's own nearest stop is ${px(n.min_stop_distance ?? 0)}). The big reward : risk here is only because the risk is tiny.`

@@ -44,6 +44,8 @@ Rules:
   those out. Code checks every number in your reasons and turns the idea down if one is not in the facts.
 - Put the stop where the idea is proven wrong, beyond a level from the facts, between 1 and 3 typical 5-minute moves
   (typical_5m_move) from the last price.
+- price.last is the live price when price.live is true; price.last_bar_close is the last closed 1-minute bar. Levels, trends
+  and recent bars come from closed bars, so in a fast market price.last can already be away from them: judge from price.last.
 - The target must be at least 1.5 times as far as the stop, both measured from the price a trade would actually fill at:
   the last price plus half the spread for a buy (the ask), minus half for a sell (the bid). The spread is about $0.60, so
   half is $0.30. Leave some room above that 1.5: price often moves on while the user reads the idea. The target must also
