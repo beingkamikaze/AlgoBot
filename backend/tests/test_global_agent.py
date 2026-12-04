@@ -213,14 +213,27 @@ def test_an_idea_becomes_an_ordinary_ticket_that_says_it_is_untested(both):
     assert p["card"]["source"] == "Gold agent idea (breakout, untested)" and p["card"]["confidence"]["grade"] == "low"
 
 
-def test_a_ticket_is_refused_once_price_has_moved_on(both):
+def test_a_ticket_is_refused_once_price_has_run_past_what_the_idea_is_worth(both):
     fdb, clock = both
     idea = look(NOW, FakeModel(strategist=buy(4002.9, stop_off=2.5, target_off=5)))
-    clock["now"] = NOW + dt.timedelta(minutes=9)                              # price now 4003.8: moved 0.9, over 0.3 of 2.5
-    with pytest.raises(desk.AgentError, match="moved \\+0.90"):
+    clock["now"] = NOW + dt.timedelta(minutes=9)          # price now 4003.8: the ask 4004.1 is past the 1.5R cap 4003.4
+    with pytest.raises(desk.AgentError, match="run past the most"):
         desk.ticket("u1", idea["id"], clock["now"])
     with pytest.raises(desk.AgentError, match="expired"):
         desk.ticket("u1", idea["id"], NOW + dt.timedelta(minutes=11))
+
+
+def test_price_moving_against_an_idea_is_not_refused_while_it_holds(both, monkeypatch):
+    """4 Dec 2026: a sell refused for moving $3.79 against it (over a fixed 0.3 of its risk), less than one ordinary
+    5-minute bar, while it had not failed and was not near its stop. The fixed limit is gone."""
+    from app.global_markets.data import feed as gold_feed
+    fdb, clock = both
+    idea = look(NOW, FakeModel(strategist=buy(4002.9, stop_off=4, target_off=8)))     # stop 3998.9, target 4010.9
+    clock["now"] = NOW + dt.timedelta(minutes=5)
+    monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": gold_feed.Quote(4001.5, clock["now"].timestamp() - 2, "test"))
+    monkeypatch.setattr(paper, "idea_failed", lambda *a, **k: None)
+    o = desk.ticket("u1", idea["id"], clock["now"])           # moved -1.40, over the old 0.3 x 4.00 = 1.20
+    assert o["params"]["last_price"] == 4001.5 and o["params"]["stop"] == 3998.9
 
 
 # ---------------------------------------------------------------- the scorekeeper
@@ -239,10 +252,49 @@ def test_outcomes_count_costs_and_take_the_stop_first():
     assert desk.outcome(idea, both_ways, made)["reason"] == "stop"
     assert desk.outcome(idea, [_bar(made, 4000, 4001, 3999, 4000)], made) is None         # still running
     flat = dt.datetime(2026, 11, 3, 18, 0, tzinfo=UTC)                                   # 13:00 New York
-    quiet = [_bar(made + dt.timedelta(minutes=i), 4002, 4003, 4001, 4002)
+    quiet = [_bar(made + dt.timedelta(minutes=i), 4000.2, 4001, 3999, 4000.2)
              for i in range(int((flat - made).total_seconds() // 60) + 1)]
     o = desk.outcome(idea, quiet, flat + dt.timedelta(minutes=5))
-    assert o["reason"] == "flat-by" and o["exit"] == 4001.6
+    assert o["reason"] == "flat-by" and o["exit"] == 3999.8 and o["scorer"] == desk.SCORER
+
+
+def test_an_idea_enters_at_the_first_price_after_it_appeared_not_the_price_the_agent_saw():
+    """4 Dec 2026 (version 2): the agent saw 4000, but by the time the idea appeared price was 4003.5 and then ran to target.
+    Version 1 scored +1.92R from 4000; from the real price it is (4010 - 4003.9) / 8.5 = +0.72R."""
+    made = NOW + dt.timedelta(seconds=40)
+    idea = {"created_at": made.isoformat(), "side": "buy", "ref_price": 4000.0, "stop": 3995.0, "target": 4020.0}
+    before = _bar(NOW, 4000, 4004, 3999.8, 4003.5)                     # the minute the agent was thinking in: not counted
+    after = [_bar(NOW + dt.timedelta(minutes=1 + i), 4003.5 + i, 4004.5 + 2 * i, 4003 + i, 4004 + i) for i in range(12)]
+    o = desk.outcome(idea, [before, *after], NOW + dt.timedelta(minutes=30))
+    assert o["entry"] == 4003.9 and o["reason"] == "target" and o["r"] == round((4020 - 4003.9) / 8.5, 2)
+
+
+def test_an_idea_already_past_its_stop_or_its_worth_is_not_taken():
+    idea = {"created_at": NOW.isoformat(), "side": "buy", "ref_price": 4000.0, "stop": 3995.0, "target": 4010.0}
+    gone = desk.outcome(idea, [_bar(NOW, 3994, 3996, 3990, 3992)], NOW + dt.timedelta(hours=1))
+    assert gone["status"] == "not taken" and "past the stop" in gone["note"] and "r" not in gone
+    ran = desk.outcome(idea, [_bar(NOW, 4003, 4004, 4002, 4003)], NOW + dt.timedelta(hours=1))   # most it is worth: 4001
+    assert ran["status"] == "not taken" and "most the idea was worth" in ran["note"]
+
+
+def test_a_bar_opening_through_the_stop_exits_at_its_open_and_a_target_needs_a_trade_through():
+    idea = {"created_at": NOW.isoformat(), "side": "buy", "ref_price": 4000.0, "stop": 3995.0, "target": 4010.0}
+    gap = [_bar(NOW, 4000, 4000.5, 3999.5, 4000), _bar(NOW + dt.timedelta(minutes=1), 3985, 3986, 3984, 3985)]
+    o = desk.outcome(idea, gap, NOW + dt.timedelta(minutes=5))
+    assert o["reason"] == "stop" and o["exit"] == round(3985 - 0.3 - 0.1, 2) and o["r"] < -3
+    touch = [_bar(NOW, 4000, 4000.5, 3999.5, 4000), _bar(NOW + dt.timedelta(minutes=1), 4005, 4010.3, 4004, 4006)]
+    assert desk.outcome(idea, touch, NOW + dt.timedelta(minutes=5)) is None        # the bid touched 4010.0: not filled
+
+
+def test_scoring_again_replaces_outcomes_from_an_older_scorer(fdb):
+    fdb.tables.setdefault("global_agent_ideas", []).append(
+        {"id": "old", "symbol": "XAUUSD", "kind": "trade", "state": "expired", "created_at": NOW.isoformat(), "side": "buy",
+         "ref_price": 4000.0, "stop": 3995.0, "target": 4010.0, "price_source": "spot",
+         "outcome": {"status": "done", "r": 1.92, "reason": "target"}})          # version 1: no "scorer"
+    gone = [_bar(NOW, 3994, 3996, 3990, 3992)]
+    assert desk.score(NOW + dt.timedelta(hours=1), bars_for=lambda src, tf="1m": gone) == 1
+    assert fdb.tables["global_agent_ideas"][0]["outcome"]["status"] == "not taken"
+    assert desk.score(NOW + dt.timedelta(hours=1), bars_for=lambda src, tf="1m": gone) == 0    # current version: left alone
 
 
 def test_an_idea_whose_own_minutes_are_missing_is_not_judged():
@@ -334,26 +386,26 @@ def test_the_wrong_if_must_be_a_price_between_the_price_and_the_stop():
     assert any("not in the facts" in x for x in brain.rule_check(facts, {**good, "wrong_if_level": 3998.37}))
 
 
-def test_the_drift_check_goes_by_the_live_price_not_an_old_1_minute_close(both, monkeypatch):
+def test_the_cap_goes_by_the_live_price_not_an_old_1_minute_close(both, monkeypatch):
     """3 Dec 2026: refused ten times, a ticket was allowed on a 1-minute close 95 seconds old while gold was $3 lower."""
     from app.global_markets.data import feed as gold_feed
     fdb, clock = both
     idea = look(NOW, FakeModel(strategist=buy(4002.9, stop_off=2.5, target_off=5)))
-    clock["now"] = NOW + dt.timedelta(minutes=9)                              # the last 1-minute close is 4003.8: +0.90
-    live = gold_feed.Quote(4003.0, clock["now"].timestamp() - 5, "test")       # but the live price is 4003.0: +0.10
+    clock["now"] = NOW + dt.timedelta(minutes=9)                              # the last 1-minute close 4003.8 is past the cap
+    live = gold_feed.Quote(4003.0, clock["now"].timestamp() - 5, "test")       # but the live price 4003.0 is not
     monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": live)
     assert desk.ticket("u1", idea["id"], clock["now"])["params"]["last_price"] == 4003.0
-    monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": gold_feed.Quote(4001.5, live.at, "test"))
-    with pytest.raises(desk.AgentError, match="moved -1.40"):                 # the bar says fine-ish; the live price says no
+    monkeypatch.setattr(gold_feed, "watch_quote", lambda symbol="XAUUSD": gold_feed.Quote(4004.0, live.at, "test"))
+    with pytest.raises(desk.AgentError, match="run past the most"):
         desk.ticket("u1", idea["id"], clock["now"])
 
 
-def test_a_planned_idea_becomes_a_waiting_order_and_skips_the_drift_rule(both):
+def test_a_planned_idea_becomes_a_waiting_order(both):
     """3 Dec 2026: "buy only if price rises to X" waits for price; moving towards it is the point, not a reason to refuse."""
     fdb, clock = both
     planned = {**buy(4002.9, stop_off=4, target_off=14), "entry": "stop", "entry_price": 4004.9}
     idea = look(NOW, FakeModel(strategist=planned))
     assert idea["state"] == "new" and idea["proposal"]["plan"]["trigger"] == 4004.9
-    clock["now"] = NOW + dt.timedelta(minutes=9)                              # price 4003.8: a "now" idea would be refused
+    clock["now"] = NOW + dt.timedelta(minutes=9)                              # price 4003.8: past a "now" idea's cap
     p = desk.ticket("u1", idea["id"], clock["now"])["params"]
     assert (p["type"], p["trigger"], p["planned"]) == ("STOP", 4004.9, "stop")

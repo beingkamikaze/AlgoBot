@@ -83,6 +83,12 @@ def _stored(symbol: str, tf: str, now: float) -> list[Bar]:
     return _cached(f"stored|{symbol}|{tf}", STORED_TTL, load)
 
 
+def stored_minutes(symbol: str, since: int) -> list[Bar]:
+    """Stored 1-minute spot history (Dukascopy mid) from `since` on, for judging ideas older than the chart reaches."""
+    columns = store.read_columns(symbol, since)
+    return bars_mod.to_bars(store.mid(columns), "1m", time.time()) if columns else []
+
+
 def _live(symbol: str, tf: str, api_key: str, is_open: bool) -> tuple[list[Bar], str | None]:
     """Latest spot bars, and what went wrong if anything. A failure is remembered for one wait like a success, so a
     broken key or an empty allowance does not spend calls on every page refresh."""

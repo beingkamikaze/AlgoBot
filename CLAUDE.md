@@ -93,6 +93,10 @@ backend fills its orders) and never trades MT5 or real money.
   only, 8 settings fixed in advance): all 8 lose after costs (-0.04R to -0.17R; gross about zero, best +0.12R before costs),
   in every full year 2021-24, longs and shorts, stocks and index (index worst, -0.29R to -0.58R). No Lab test spent.
   Nothing scans for it.
+- 2026-12-04: the gold agent's idea scorekeeper (scorer version 2, `agent/desk.py` outcome) now enters at the first minute
+  after an idea appears, not at the price the agent saw before thinking; gaps through the stop fill at the open. Re-scored:
+  the ideas that passed the checks went from about +22R to +0.9R (60 judged, +0.02R each, +-0.34R noise); one at a time
+  -7.4R over 28; 51 ideas were "not taken" because price had already run past the most they were worth. No evidence of an edge.
 - 2026-11-13: intraday Nifty short straddle (09:20 ATM, per-leg stop +25/30 %, optional move-to-cost, out 15:15) on
   ESTIMATED option prices (Black-76 + intraday VIX; `backend/app/fno_research/straddle.py`), in-sample 2021 to
   2025-02-04 only, no Lab test allowed. The verdict hangs on an unknown, how fast premium melts during the session:

@@ -4,14 +4,15 @@ by why, and how many of them would have made money.
 Why an idea was not taken, first match wins:
   late_fill        you confirmed a ticket, but price ran away before the limit filled (execution delay);
   not_confirmed    a ticket was made but not confirmed, or the risk check blocked it at confirm (your approval);
-  refused_late     the app refused the ticket because price had already moved on (drift, or past the most the idea was
-                   worth): the delay between the idea and your click;
+  refused_late     the app refused the ticket because price had already moved on (past the most the idea was worth;
+                   before 4 Dec 2026 also a fixed drift limit): the delay between the idea and your click;
   refused_broken   the app refused it because the idea had already failed, was too close to its stop, or had expired;
   never_tried      no ticket was asked for at all.
 
-"Would have made money" is the scorekeeper's result: the idea taken at its own price when it appeared, with the paper
-spread and slippage, to its stop, target or flat-by. That is exactly the trade an instant entry would have had. Missed
-losers are counted too: a missed idea that lost is a loss avoided.
+"Would have made money" is the scorekeeper's result: the idea taken at the next minute's open after it appeared, with the
+paper spread and slippage, to its stop, target or flat-by (scorer version 2, 4 Dec 2026; version 1 entered at the price the
+agent saw before thinking, which flattered every idea). Missed losers are counted too: a missed idea that lost is a loss
+avoided. Taken ideas are scored the same way, so this ledger cannot measure your delay: compare your fills for that.
 
 Refusal reasons are recorded from 3 Dec 2026, 16:30 IST; refusals before that were backfilled from the server log without
 their reason (kind "unrecorded"), and count as refused_late.

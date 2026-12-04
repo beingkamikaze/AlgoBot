@@ -417,6 +417,7 @@ export function GlobalAgentView() {
               <>
                 <Group label="All trade ideas" g={data.record.all} />
                 <Group label="Passed the checks" g={data.record.passed_checks} />
+                {data.record.one_at_a_time && <Group label="One at a time" g={data.record.one_at_a_time} />}
                 <Group label="Turned down" g={data.record.vetoed} />
                 <Group label="You made a ticket" g={data.record.you_took} />
                 <p className="mt-2 text-xs text-muted">{data.record.note}</p>

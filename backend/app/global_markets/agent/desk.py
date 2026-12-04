@@ -32,7 +32,6 @@ log = logging.getLogger("global.agent")
 TABLE = "global_agent_ideas"
 SYMBOL = "XAUUSD"
 IDEA_MINUTES = 10                  # an idea not turned into a ticket by then is gone: its moment has passed
-MAX_DRIFT_R = 0.3                  # a ticket is refused if price moved more than this share of the idea's risk
 HALF_SPREAD = DEFAULT_SPREAD / 2
 SLIPPAGE = CostModel().slippage
 CONFIDENCE = {"grade": "low", "why": "An idea the agent made up from the live market. It has no backtest and cannot have "
@@ -399,14 +398,13 @@ def _ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
     px = paper.live_price_info(idea["symbol"], idea["price_source"], now)
     if px.last is None:
         raise AgentError("no price right now")
-    ref, stop = float(idea["ref_price"]), float(idea["stop"])
+    stop = float(idea["stop"])
     prop = idea.get("proposal") or {}
     planned = prop.get("entry") in ("stop", "limit") and prop.get("entry_price")
-    risk = abs(ref - stop)
-    moved = px.last - ref
-    if not planned and risk and abs(moved) > MAX_DRIFT_R * risk:
-        raise AgentError(f"price has moved {moved:+.2f} since the idea ({px.last:.2f} now against {ref:.2f}), more than "
-                         f"{MAX_DRIFT_R:g} of its {risk:.2f} risk: the idea no longer fits")
+    # No fixed drift limit (4 Dec 2026, the user's choice): the old "moved more than 0.3 of the risk" was an untested number
+    # that refused a sell $3.79 against it, less than one ordinary 5-minute bar, while every grounded check passed. Three
+    # checks tied to the idea's own levels stand instead: already failed (its stop or wrong-if reached), too close to the
+    # stop (inside ordinary noise), and the max-entry cap in paper.propose (chasing never fills below 1.5 times the risk).
     failed = paper.idea_failed({**idea, "wrong_if_level": prop.get("wrong_if_level")}, paper.bars(idea["symbol"], idea["price_source"]),
                                feed.series(SYMBOL, "5m", idea["price_source"]).bars)
     if failed:
@@ -429,27 +427,40 @@ def _ticket(user_id: str, idea_id: str, now: dt.datetime | None = None) -> dict:
 
 # ---------------------------------------------------------------- scorekeeper
 
+SCORER = 2               # bumped whenever the scorekeeper's rules change: every idea scored by an older version is scored again
 START_GAP = 10 * 60      # the first bar must start this soon after the idea, or its first minutes are missing
 MAX_GAP = 75 * 60        # bars further apart than this (more than gold's one-hour daily break) leave a hole: not judged
 
 
 def outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int = 60) -> dict | None:
-    """What the idea would have done if taken at its price when it was made: the stop, the target or the flat-by exit, with
-    the same assumed spread and slippage as paper trading. None while it is still running.
+    """What the idea would have done if taken the moment it appeared: the stop, the target or the flat-by exit, with the same
+    assumed spread and slippage as paper trading. None while it is still running. Every result carries the SCORER version.
 
     Only on bars that cover the idea's whole life (3 Dec 2026): a 26 Nov idea was scored +12.24R because its own minutes
-    were missing and the first bar found, three days later, was taken as its flat-by exit. A hole now means "no prices"."""
+    were missing and the first bar found, three days later, was taken as its flat-by exit. A hole now means "no prices".
+
+    Version 2 (4 Dec 2026, after an outside review), as strict as the paper engine:
+      - a market idea enters at the open of the first bar that starts after the idea appeared, at the ask (bid for a sell)
+        plus slippage. Version 1 entered at ref_price, the last bar the agent saw before thinking, up to 5 minutes earlier:
+        75 ideas scored +15.0R that way and -1.2R from the first real price, which had already moved a median $0.94 their way;
+      - an idea whose price was already past its stop, or past the most it was worth (as a ticket would be refused), is
+        "not taken": it has no R;
+      - a bar that opens through the stop exits at that open, not at the stop; a target needs price to trade through it."""
     made = dt.datetime.fromisoformat(idea["created_at"])
+    res = _outcome(idea, bars, now, bar_seconds, made)
+    return None if res is None else {**res, "scorer": SCORER}
+
+
+def _outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int, made: dt.datetime) -> dict | None:
     flat = ((idea.get("facts") or {}).get("window") or {}).get("flat_by_ny")      # the flat-by the agent planned for
     w = day_window(trading_day(made), TradingWindow(flat_by=dt.time.fromisoformat(flat)) if flat else TradingWindow())
     if w is None:
         return {"status": "no trading day"}
     long = idea["side"] == "buy"
-    ref, stop, target = float(idea["ref_price"]), float(idea["stop"]), float(idea["target"])
-    risk = abs(ref - stop)
-    entry = ref + (HALF_SPREAD + SLIPPAGE) * (1 if long else -1)
+    stop, target = float(idea["stop"]), float(idea["target"])
     sign = 1 if long else -1
     start, from_bar = made.timestamp(), None
+    hole = {"status": "no prices", "note": "the bars have a gap during the idea's life, so it cannot be judged"}
     prop = idea.get("proposal") or {}
     if prop.get("entry") in ("stop", "limit") and prop.get("entry_price"):
         # a planned entry (3 Dec 2026): judged only from the bar where price reached it, within the hour it waits
@@ -463,9 +474,27 @@ def outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int = 60) -> 
         entry, from_bar = got
         start = from_bar
         risk = abs(float(prop["entry_price"]) - stop)
+    else:
+        first = next((b for b in bars if b.complete and b.t >= start), None)
+        if first is None:
+            if now > w.flat_by + dt.timedelta(hours=36):
+                return {"status": "no prices", "note": "no bars came in to judge it"}
+            return None
+        if first.t - start > START_GAP:
+            return hole
+        mid = first.o
+        if (mid <= stop) if long else (mid >= stop):
+            return {"status": "not taken", "note": f"price was already past the stop when the idea appeared ({mid:,.2f})"}
+        cap = paper.max_entry(idea["side"], stop, target, brain.MIN_REWARD_RISK)
+        side_px = mid + HALF_SPREAD * sign                                    # the ask for a buy, the bid for a sell
+        if (side_px > cap) if long else (side_px < cap):
+            return {"status": "not taken", "note": f"price had already run past the most the idea was worth "
+                                                   f"({side_px:,.2f} against {cap:,.2f})"}
+        entry = side_px + SLIPPAGE * sign
+        risk = abs(mid - stop)
+        from_bar = start = first.t
     exit_px = reason = at = None
     prev_t = None
-    hole = {"status": "no prices", "note": "the bars have a gap during the idea's life, so it cannot be judged"}
     for b in bars:
         if not b.complete or (b.t < from_bar if from_bar is not None else b.t + bar_seconds <= start):
             continue
@@ -479,11 +508,13 @@ def outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int = 60) -> 
                 return hole
             exit_px, reason, at = b.o - sign * (HALF_SPREAD + SLIPPAGE), "flat-by", b.t
             break
-        lo, hi = (b.l - HALF_SPREAD, b.h - HALF_SPREAD) if long else (b.l + HALF_SPREAD, b.h + HALF_SPREAD)
+        # the side you would close at: a long sells at the bid, a short buys at the ask
+        op, lo, hi = (b.o - HALF_SPREAD, b.l - HALF_SPREAD, b.h - HALF_SPREAD) if long else (b.o + HALF_SPREAD, b.l + HALF_SPREAD, b.h + HALF_SPREAD)
         if (lo <= stop) if long else (hi >= stop):
-            exit_px, reason, at = stop - sign * SLIPPAGE, "stop", b.t
+            base = (min(op, stop) if long else max(op, stop))                 # a bar opening through the stop fills at its open
+            exit_px, reason, at = base - sign * SLIPPAGE, "stop", b.t
             break
-        if (hi >= target) if long else (lo <= target):
+        if (hi > target) if long else (lo < target):
             exit_px, reason, at = target, "target", b.t
             break
     if exit_px is None:
@@ -491,7 +522,7 @@ def outcome(idea: dict, bars: list, now: dt.datetime, bar_seconds: int = 60) -> 
             return {"status": "no prices", "note": "no bars came in to judge it"}
         return None
     r = sign * (exit_px - entry) / risk if risk else 0.0
-    return {"status": "done", "exit": round(exit_px, 2), "reason": reason, "r": round(r, 2),
+    return {"status": "done", "entry": round(entry, 2), "exit": round(exit_px, 2), "reason": reason, "r": round(r, 2),
             "exit_at": dt.datetime.fromtimestamp(at, dt.timezone.utc).isoformat()}
 
 
@@ -522,10 +553,13 @@ def _planned_fill(kind: str, long: bool, trig: float, stop: float, target: float
 
 
 def score(now: dt.datetime | None = None, bars_for=None) -> int:
-    """Fill in outcomes for trade ideas that have finished. Returns how many it filled."""
+    """Fill in outcomes for trade ideas that have finished, and score again every idea an older SCORER version judged.
+    Returns how many it filled."""
     now = now or _now()
     d = db()
-    rows = [r for r in d.select(TABLE, {"kind": eq("trade"), "outcome": "is.null"}) if r.get("stop") is not None]
+    rows = [r for r in d.select(TABLE, {"kind": eq("trade")}, columns="id,created_at,side,ref_price,stop,target,proposal,facts,"
+                                                                    "price_source,outcome")
+            if r.get("stop") is not None and (r.get("outcome") is None or (r["outcome"] or {}).get("scorer") != SCORER)]
     done = 0
     cache: dict = {}
     get = bars_for or (lambda s, tf="1m": feed.series(SYMBOL, tf, s).bars)
@@ -534,9 +568,15 @@ def score(now: dt.datetime | None = None, bars_for=None) -> int:
         if src not in cache:
             cache[src] = get(src)
         o = outcome(r, cache[src], now)
+        if o is not None and o.get("status") == "no prices" and bars_for is None and src == "spot":
+            # the chart's 1-minute bars reach back five days: an older idea is judged on the stored 1-minute history
+            if (src, "stored") not in cache:
+                since = min(int(dt.datetime.fromisoformat(x["created_at"]).timestamp()) for x in rows) - 86400
+                cache[(src, "stored")] = feed.stored_minutes(SYMBOL, since)
+            o = outcome(r, cache[(src, "stored")], now)
         if o is not None and o.get("status") == "no prices" and bars_for is None:
-            # 1-minute bars reach back only about three days: an older idea is judged on 5-minute bars (stop first when a
-            # bar touches both, as always)
+            # no 1-minute bars at all (futures, or history not downloaded yet): 5-minute bars (stop first when a bar
+            # touches both, as always)
             if (src, "5m") not in cache:
                 cache[(src, "5m")] = get(src, "5m")
             o = outcome(r, cache[(src, "5m")], now, bar_seconds=300)
@@ -544,6 +584,19 @@ def score(now: dt.datetime | None = None, bars_for=None) -> int:
             d.update(TABLE, {"id": eq(r["id"])}, {"outcome": o})
             done += 1
     return done
+
+
+def one_at_a_time(rows: list[dict]) -> list[dict]:
+    """The judged ideas a one-position account could have taken: an idea that appeared while an earlier one was still open is
+    left out (4 Dec 2026: 58 of 96 ideas overlapped another, so one trend could be counted several times)."""
+    out, busy_until = [], None
+    for r in sorted((r for r in rows if (r.get("outcome") or {}).get("status") == "done"), key=lambda r: r["created_at"]):
+        made = dt.datetime.fromisoformat(r["created_at"])
+        if busy_until is not None and made < busy_until:
+            continue
+        out.append(r)
+        busy_until = dt.datetime.fromisoformat(r["outcome"]["exit_at"]) if r["outcome"].get("exit_at") else made
+    return out
 
 
 def _group(rows: list[dict]) -> dict:
@@ -563,10 +616,12 @@ def record(taken_ids: set[str] | None = None) -> dict:
         "looks": len(looks),
         "all": _group(rows),
         "passed_checks": _group([r for r in rows if r["state"] != "vetoed"]),
+        "one_at_a_time": _group(one_at_a_time([r for r in rows if r["state"] != "vetoed"])),
         "vetoed": _group([r for r in rows if r["state"] == "vetoed"]),
         "you_took": _group([r for r in rows if r["id"] in taken_ids]),
-        "note": "R is measured as if each idea were taken at its price when made, with the paper spread and slippage. "
-                "A few dozen ideas say little: luck alone moves the average by several tenths of an R.",
+        "note": "R is measured as if each idea were taken the moment it appeared (the next minute's open), with the paper "
+                "spread and slippage. One at a time leaves out ideas that came while an earlier one was still open. A few "
+                "dozen ideas say little: luck alone moves the average by several tenths of an R.",
     }
 
 

@@ -195,7 +195,8 @@ export type AgentDesk = {
   schedule?: { trading_day: string; source: string; parts: { name: string; start_ist: string; end_ist: string; movement: string;
     note: string; rating: "busiest" | "good" | "steady" | "quiet" | "avoid"; now: boolean }[] };
   state: { status: string; error: string | null; last_look: string | null; looks_today: number };
-  record: { looks: number; all: AgentGroup; passed_checks: AgentGroup; vetoed: AgentGroup; you_took: AgentGroup; note: string };
+  record: { looks: number; all: AgentGroup; passed_checks: AgentGroup; one_at_a_time?: AgentGroup; vetoed: AgentGroup;
+    you_took: AgentGroup; note: string };
 };
 
 export type NseAgentIdea = Omit<AgentIdea, "price_source" | "your_ticket" | "estimate" | "rules_agree" | "rules_conflict" | "symbol"> & {
