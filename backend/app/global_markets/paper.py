@@ -675,6 +675,24 @@ def _close(d, t: dict, fill: sim.Fill, ctx: dict) -> None:
         log.warning("post-mortem not scheduled for %s: %s", t["id"], e)
 
 
+def _positions_full(d, user_id: str, symbol: str) -> str | None:
+    """Why a waiting entry may not fill now, or None. The position limits are checked when you confirm, but a planned order
+    can wait an hour: on 4 Dec 2026 the autopilot confirmed two sell limits 9 minutes apart, both filled in the same minute
+    at $3,721 and it held two positions (one allowed), losing $25.93 instead of about $13. So they are checked again at the
+    fill. An order confirmed with the paper override keeps its override."""
+    open_now = d.select("global_trades", {"user_id": eq(user_id), "mode": "in.(paper,demo)", "exit_ts": "is.null"})
+    if not open_now:
+        return None
+    rows = d.select("global_limits", {"user_id": eq(user_id)})
+    lim = Limits.from_row(rows[0] if rows else {})
+    if len(open_now) >= lim.max_open_positions:
+        return (f"a position was already open when it would have filled ({len(open_now)} open, your limit is "
+                f"{lim.max_open_positions})")
+    if any(t["symbol"] == symbol for t in open_now):
+        return f"you already had an open {symbol} position when it would have filled"
+    return None
+
+
 def _open_trade(d, o: dict, p: dict, fill: sim.Fill, q: sim.Quotes, now: dt.datetime) -> bool:
     """A working entry filled: record the trade and tell the listeners. False when the fill would already be past the stop
     (the order expires instead), or when another process filled or closed the order first.
@@ -691,6 +709,13 @@ def _open_trade(d, o: dict, p: dict, fill: sim.Fill, q: sim.Quotes, now: dt.date
         return False
     if not d.update("global_orders", working, {"state": "filled", "updated_at": _iso(now)}):
         log.info("order %s was already filled or closed elsewhere: no second trade", o["id"])
+        return False
+    full = None if p.get("override") else _positions_full(d, o["user_id"], p["symbol"])
+    if full:
+        p = {**p, "expired_because": full}
+        d.update("global_orders", {"id": eq(o["id"])}, {"state": "expired", "params": p, "updated_at": _iso(now)})
+        audit(o["user_id"], "expired", {"order_id": o["id"], "why": full}, actor="system")
+        _tell("expired", o["user_id"], {"symbol": p["symbol"], "why": full})
         return False
     units = float(p["units"])
     risk = units * (abs(fill.price - stop) + COSTS.round_trip_per_unit(resolve(p["symbol"]).contract_size))

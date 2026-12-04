@@ -369,6 +369,44 @@ def test_an_order_filled_by_the_loop_while_confirm_waits_for_a_price_gets_one_tr
     assert "fill_from" not in out["params"]                                 # the loop's fill is not relabelled as confirm's
 
 
+def test_two_waiting_orders_cannot_both_fill_past_the_one_position_limit(world):
+    """4 Dec 2026: the autopilot confirmed two sell limits 9 minutes apart (no position open either time); both filled in the
+    same minute and it held two positions with a limit of one. The limit is checked again at the fill."""
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    fdb.insert("global_limits", {"user_id": "u1", "max_position_value": 20_000})     # room for both, like the autopilot's
+    mkt.now = at(14, 0, 10)
+    a = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4020)
+    b = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3991, target=4021)
+    assert paper.approve("u1", a["id"])["state"] == "working"
+    out = paper.approve("u1", b["id"])
+    assert out["state"] == "working", out["risk_verdict"]["reasons"]     # nothing open yet: both pass at confirm
+    _flat(mkt, at(14, 0), 2, 4000.0)
+    mkt.now = at(14, 2)
+    s = paper.tick()
+    assert (s["filled"], s["expired"]) == (1, 1)
+    assert len(fdb.tables["global_trades"]) == 1
+    late = next(r for r in fdb.tables["global_orders"] if r["id"] == b["id"])
+    assert late["state"] == "expired" and "already open" in late["params"]["expired_because"]
+
+
+def test_an_overridden_order_may_still_fill_beside_an_open_position(world):
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    mkt.now = at(14, 0, 10)
+    a = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4020)
+    paper.approve("u1", a["id"])
+    _flat(mkt, at(14, 0), 2, 4000.0)
+    mkt.now = at(14, 2)
+    assert paper.tick()["filled"] == 1
+    b = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3991, target=4021)
+    assert any("already have an open" in r for r in b["risk_verdict"]["reasons"])
+    assert paper.approve("u1", b["id"], override=True, reason="testing")["state"] == "working"
+    _flat(mkt, at(14, 2), 2, 4000.0)
+    mkt.now = at(14, 4)
+    assert paper.tick()["filled"] == 1 and len(fdb.tables["global_trades"]) == 2
+
+
 def test_a_limit_already_passed_waits_and_never_fills_worse_than_the_limit(world, monkeypatch):
     fdb, mkt = world
     _flat(mkt, at(13, 50), 10, 4000.0)
