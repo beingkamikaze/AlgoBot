@@ -21,7 +21,11 @@ DAILY_CALLS = 780           # keep a margin under 800
 
 
 class TwelveDataError(Exception):
-    pass
+    """`network` is True when Twelve Data was not reached at all (no internet, DNS): worth trying again within seconds."""
+
+    def __init__(self, message: str, network: bool = False) -> None:
+        super().__init__(message)
+        self.network = network
 
 
 _lock = threading.Lock()
@@ -165,7 +169,7 @@ def fetch(symbol: str, tf: str, api_key: str | None = None, outputsize: int = 15
                           headers={"Authorization": f"apikey {key}"}, timeout=20)
             doc = r.json()
         except (httpx.HTTPError, ValueError) as e:
-            raise TwelveDataError(f"no answer ({type(e).__name__})")
+            raise TwelveDataError(f"no answer ({type(e).__name__})", network=isinstance(e, httpx.TransportError))
         if doc.get("status") != "ok" and _mark_out(key, doc):
             continue                                         # this key is out: try the next one, if any is left
         return parse(doc, tf, now.timestamp())
@@ -183,7 +187,7 @@ def price(symbol: str, api_key: str | None = None) -> float:
             r = httpx.get(PRICE_URL, params={"symbol": SYMBOLS[symbol]}, headers={"Authorization": f"apikey {key}"}, timeout=8)
             doc = r.json()
         except (httpx.HTTPError, ValueError) as e:
-            raise TwelveDataError(f"no answer ({type(e).__name__})")
+            raise TwelveDataError(f"no answer ({type(e).__name__})", network=isinstance(e, httpx.TransportError))
         try:
             return float(doc["price"])
         except (KeyError, TypeError, ValueError):

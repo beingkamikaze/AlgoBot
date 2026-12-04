@@ -81,6 +81,10 @@ def test_stale_prices_are_named():
     later = NOW + dt.timedelta(minutes=10)
     a = read(setup(), now=later, bars=market(NOW))                       # no bars for the last 10 minutes
     assert not check(a, "prices")["ok"] and "10 min" in check(a, "prices")["detail"]
+    assert check(a, "prices")["name"] == "Prices are STALE" and "not arriving" in check(a, "prices")["detail"]
+    a = read(setup(), now=NOW + dt.timedelta(minutes=955), bars=market(NOW))
+    assert check(a, "prices")["detail"].startswith("latest 1-minute bar closed 15 h 5")
+    assert check(read(setup()), "prices")["name"] == "Prices are fresh"
 
 
 def test_failed_break_thesis_wants_price_back_inside_yesterday_s_range():

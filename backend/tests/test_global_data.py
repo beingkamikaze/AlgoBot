@@ -431,6 +431,48 @@ def test_a_failed_live_call_is_not_repeated_on_every_refresh(monkeypatch):
     assert len(calls) == 1
 
 
+def test_no_internet_is_tried_again_within_seconds_not_after_the_full_wait(monkeypatch):
+    """4 Dec 2026: the laptop's internet dropped; the failure was kept up to 10 minutes and the monitor read bars 955 minutes
+    old after it came back. An answer from Twelve Data (a bad key, no credits) still waits the full time."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(feed.time, "time", lambda: clock[0])
+    calls = []
+
+    def offline(*a):
+        calls.append(1)
+        raise twelvedata.TwelveDataError("no answer (ConnectError)", network=True)
+    monkeypatch.setattr(twelvedata, "fetch", offline)
+    assert feed._live("XAUUSD", "5m", "k", True) == ([], "Twelve Data: no answer (ConnectError)")
+    clock[0] += 5
+    feed._live("XAUUSD", "5m", "k", True)
+    assert len(calls) == 1                                       # not on every refresh
+    clock[0] += feed.NETWORK_RETRY
+    monkeypatch.setattr(twelvedata, "fetch", lambda *a: calls.append(1) or ["bar"])
+    assert feed._live("XAUUSD", "5m", "k", True) == (["bar"], None) and len(calls) == 2
+    feed._cache.clear()
+
+    def refused(*a):
+        calls.append(1)
+        raise twelvedata.TwelveDataError("apikey is invalid")
+    monkeypatch.setattr(twelvedata, "fetch", refused)
+    feed._live("XAUUSD", "5m", "k", True)
+    clock[0] += feed.NETWORK_RETRY + 1
+    feed._live("XAUUSD", "5m", "k", True)
+    assert len(calls) == 3                                       # a real refusal is not retried early
+
+
+def test_a_connection_failure_is_marked_as_network(monkeypatch):
+    import httpx
+
+    def down(*a, **k):
+        raise httpx.ConnectError("nodename nor servname provided, or not known")
+    monkeypatch.setattr(twelvedata.httpx, "get", down)
+    monkeypatch.setattr(twelvedata, "_spend", lambda now, key=None: "k")
+    with pytest.raises(twelvedata.TwelveDataError) as e:
+        twelvedata.fetch("XAUUSD", "1m", "k")
+    assert e.value.network
+
+
 def test_futures_are_labelled_and_never_joined_to_spot(monkeypatch):
     monkeypatch.setattr(yahoo_futures, "fetch", lambda s, tf: [bar(1000, 4030.0)])
     monkeypatch.setattr(feed, "_stored", lambda *a: pytest.fail("futures must not read spot history"))

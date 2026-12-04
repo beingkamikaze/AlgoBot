@@ -186,6 +186,11 @@ def _opposite_check(s: Setup, ideas: list[dict]) -> dict:
             "idea_id": i["id"], "idea_at": i["created_at"]}
 
 
+def _ago(seconds: int) -> str:
+    h, rest = divmod(seconds, 3600)
+    return f"{h} h {rest // 60} min" if h else f"{rest // 60} min {rest % 60} s"
+
+
 def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.datetime,
             quote: tuple[float, float] | None = None, opposite: list[dict] | None = None) -> dict:
     """Pure: closed bars in, the read out. `quote` (price, unix time read) is a live price newer than the last bar: it is used for
@@ -279,11 +284,15 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
                        "detail": "no scheduled US release in the next 30 minutes"})
     age = int(now.timestamp() - (m1[-1].t + 60))
     if market_status(now).is_open:
-        live_age = int(now.timestamp() - seen)
-        checks.append({"key": "prices", "name": "Prices are fresh", "ok": age <= STALE_SECONDS, "severity": "medium",
-                       "detail": f"latest 1-minute bar closed {age // 60} min {age % 60} s ago"
+        live_age = max(0, int(now.timestamp() - seen))
+        fresh = age <= STALE_SECONDS
+        # 4 Dec 2026: a failing check was still titled "Prices are fresh", over a bar 955 minutes old (no internet)
+        checks.append({"key": "prices", "name": "Prices are fresh" if fresh else "Prices are STALE", "ok": fresh,
+                       "severity": "medium",
+                       "detail": f"latest 1-minute bar closed {_ago(age)} ago"
                                  + (f"; live price {live_age} s old" if seen > m1[-1].t + 60 else "")
-                                 + ("" if age <= STALE_SECONDS else ": every other check is that old too")})
+                                 + ("" if fresh else ": live bars are not arriving (internet down, or Twelve Data and "
+                                    "GoldAPI both out), and every other check here is that old too")})
     if minutes_left is not None:
         checks.append({"key": "time", "name": "Time left", "ok": minutes_left > FLAT_WARN_MIN, "severity": "low",
                        "detail": f"{max(minutes_left, 0)} min to the flat-by exit at {s.flat_by.astimezone(IST).strftime('%H:%M')} IST"})

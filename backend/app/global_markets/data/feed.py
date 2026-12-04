@@ -22,6 +22,7 @@ CLOSED_TTL = 3600
 FUTURES_TTL = {"1m": 20, "5m": 30, "15m": 60, "1h": 120, "1d": 300}
 STORED_TTL = 300
 STALE_AFTER = 900           # seconds: an open market with a last bar older than this is called out
+NETWORK_RETRY = 20          # seconds: Twelve Data not reached at all (no internet) is tried again this soon
 
 
 @dataclass
@@ -60,12 +61,14 @@ _cache: dict[str, tuple[float, object]] = {}
 _lock = threading.Lock()
 
 
-def _cached(key: str, ttl: float, make):
+def _cached(key: str, ttl: float, make, retry_soon=None):
     """One caller refreshes at a time, so a page refreshing twice cannot spend two Twelve Data calls. Ages are wall-clock time:
-    macOS stops the monotonic clock while the Mac sleeps, so after a night asleep (3 Dec 2026) day-old bars looked fresh."""
+    macOS stops the monotonic clock while the Mac sleeps, so after a night asleep (3 Dec 2026) day-old bars looked fresh.
+    A value `retry_soon` says is a passing failure is kept only NETWORK_RETRY seconds."""
     with _lock:
         hit = _cache.get(key)
-        if hit and 0 <= time.time() - hit[0] < ttl:
+        limit = NETWORK_RETRY if hit and retry_soon and retry_soon(hit[1]) else ttl
+        if hit and 0 <= time.time() - hit[0] < limit:
             return hit[1]
         value = make()
         _cache[key] = (time.time(), value)
@@ -94,13 +97,16 @@ def _live(symbol: str, tf: str, api_key: str, is_open: bool) -> tuple[list[Bar],
     broken key or an empty allowance does not spend calls on every page refresh."""
     def load():
         try:
-            return twelvedata.fetch(symbol, tf, api_key), None
+            return twelvedata.fetch(symbol, tf, api_key), None, False
         except twelvedata.TwelveDataError as e:
-            return [], f"Twelve Data: {e}"
+            return [], f"Twelve Data: {e}", e.network
     ttl = LIVE_TTL[tf] if is_open else CLOSED_TTL
     if is_open and tf == "1m" and _stream_live():
         ttl *= STREAM_TTL_FACTOR                # the stream builds the recent minutes: Twelve Data is only the backup now
-    return _cached(f"live|{symbol}|{tf}", ttl, load)
+    # 4 Dec 2026: the laptop's internet dropped and the failure was kept for the full wait (up to 10 minutes), so charts and
+    # the monitor stayed on day-old stored bars after it came back. A network failure spends no credits: retry it soon.
+    bars, problem, _ = _cached(f"live|{symbol}|{tf}", ttl, load, retry_soon=lambda v: v[2])
+    return bars, problem
 
 
 STREAM_TTL_FACTOR = 5
