@@ -529,7 +529,7 @@ def approve(user_id: str, order_id: str, override: bool = False, reason: str = "
         if now_fill is not None:
             fill, q, seen = now_fill
             p = {**p, "fill_from": "live price", "quote": seen}
-            d.update("global_orders", {"id": eq(order_id)}, {"params": p})
+            d.update("global_orders", {"id": eq(order_id), "state": eq("working")}, {"params": p})
             _open_trade(d, {**out[0], "params": p}, p, fill, q, now)
             out = d.select("global_orders", {"id": eq(order_id)})
         return {**out[0], "rule_breaks": _counted(rulebook.on_confirm, user_id, {**out[0], "params": p}, now)}
@@ -677,24 +677,37 @@ def _close(d, t: dict, fill: sim.Fill, ctx: dict) -> None:
 
 def _open_trade(d, o: dict, p: dict, fill: sim.Fill, q: sim.Quotes, now: dt.datetime) -> bool:
     """A working entry filled: record the trade and tell the listeners. False when the fill would already be past the stop
-    (the order expires instead)."""
+    (the order expires instead), or when another process filled or closed the order first.
+
+    The order is claimed first with one conditional update (working -> filled, which only one caller can win), then the trade
+    is written. 4 Dec 2026 (an outside review): the autopilot (its own process, port 8200) confirms and may fill at once while
+    the main backend's loop fills working orders every 10 s; a process lock cannot see the other process, so both could
+    open a trade for one order."""
     stop = float(p["stop"])
+    working = {"id": eq(o["id"]), "state": eq("working")}
     if (p["side"] == "buy" and fill.price <= stop) or (p["side"] == "sell" and fill.price >= stop):
-        d.update("global_orders", {"id": eq(o["id"])}, {"state": "expired", "updated_at": _iso(now),
-                                                        "params": {**p, "expired_because": "price was already past the stop"}})
+        d.update("global_orders", working, {"state": "expired", "updated_at": _iso(now),
+                                            "params": {**p, "expired_because": "price was already past the stop"}})
+        return False
+    if not d.update("global_orders", working, {"state": "filled", "updated_at": _iso(now)}):
+        log.info("order %s was already filled or closed elsewhere: no second trade", o["id"])
         return False
     units = float(p["units"])
     risk = units * (abs(fill.price - stop) + COSTS.round_trip_per_unit(resolve(p["symbol"]).contract_size))
-    t = d.insert("global_trades", {
-        "user_id": o["user_id"], "mode": "paper", "symbol": p["symbol"], "side": p["side"], "lots": p["lots"],
-        "units": units, "price_source": p["source"], "entry_ts": _iso(fill.t), "entry": fill.price,
-        "rules_followed": not p.get("override"), "trading_day": trading_day(dt.datetime.fromtimestamp(fill.t, dt.timezone.utc)).isoformat(),
-        "entry_context": {"order_id": o["id"], "stop": stop, "target": p.get("target"), "limit": p["limit"],
-                          "spread": q.spread, "entry_slippage": fill.slippage, "risk_amount": round(risk, 2),
-                          "why": p.get("why"), "override": p.get("override"), "card": p.get("card"),
-                          "last_checked": fill.t - fill.t % 60 - 60,
-                          "mae": 0, "mfe": 0}})[0]
-    d.update("global_orders", {"id": eq(o["id"])}, {"state": "filled", "trade_id": t["id"], "updated_at": _iso(now)})
+    try:
+        t = d.insert("global_trades", {
+            "user_id": o["user_id"], "mode": "paper", "symbol": p["symbol"], "side": p["side"], "lots": p["lots"],
+            "units": units, "price_source": p["source"], "entry_ts": _iso(fill.t), "entry": fill.price,
+            "rules_followed": not p.get("override"), "trading_day": trading_day(dt.datetime.fromtimestamp(fill.t, dt.timezone.utc)).isoformat(),
+            "entry_context": {"order_id": o["id"], "stop": stop, "target": p.get("target"), "limit": p["limit"],
+                              "spread": q.spread, "entry_slippage": fill.slippage, "risk_amount": round(risk, 2),
+                              "why": p.get("why"), "override": p.get("override"), "card": p.get("card"),
+                              "last_checked": fill.t - fill.t % 60 - 60,
+                              "mae": 0, "mfe": 0}})[0]
+    except Exception:
+        d.update("global_orders", {"id": eq(o["id"])}, {"state": "working", "updated_at": _iso(now)})   # not filled after all
+        raise
+    d.update("global_orders", {"id": eq(o["id"])}, {"trade_id": t["id"], "updated_at": _iso(now)})
     audit(o["user_id"], "entry_filled", {"order_id": o["id"], "trade_id": t["id"], "price": fill.price}, actor="system")
     _tell("filled", o["user_id"], {"symbol": p["symbol"], "side": p["side"], "lots": float(p["lots"]),
                                    "price": fill.price, "stop": stop, "target": p.get("target")})

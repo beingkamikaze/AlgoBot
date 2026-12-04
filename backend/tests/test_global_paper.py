@@ -349,6 +349,26 @@ def test_a_confirmed_entry_fills_at_once_when_the_live_ask_is_within_the_limit(w
     assert paper.tick()["filled"] == 0                                         # nothing left for the loop
 
 
+def test_an_order_filled_by_the_loop_while_confirm_waits_for_a_price_gets_one_trade_not_two(world, monkeypatch):
+    """4 Dec 2026 (an outside review): the autopilot confirms in its own process and asks for a price over the network; in
+    that time the main backend's loop can fill the same working order. Only the first fill may open a trade."""
+    fdb, mkt = world
+    _flat(mkt, at(13, 50), 10, 4000.0)
+    o = paper.propose("u1", symbol="XAUUSD", side="buy", stop=3990, target=4020)            # limit 4000.60
+    mkt.now = at(14, 0, 10)
+    live = paper.feed.Quote(4000.1, mkt.now.timestamp(), "test")
+    monkeypatch.setattr(paper.feed, "stream_quote", lambda: live)
+
+    def slow_quote(symbol, source=None):
+        assert paper.tick()["filled"] == 1                                  # the other process fills it meanwhile
+        return live
+    monkeypatch.setattr(paper.feed, "quote", slow_quote)
+    out = paper.approve("u1", o["id"])
+    assert out["state"] == "filled" and len(fdb.tables["global_trades"]) == 1
+    assert out["trade_id"] == fdb.tables["global_trades"][0]["id"]
+    assert "fill_from" not in out["params"]                                 # the loop's fill is not relabelled as confirm's
+
+
 def test_a_limit_already_passed_waits_and_never_fills_worse_than_the_limit(world, monkeypatch):
     fdb, mkt = world
     _flat(mkt, at(13, 50), 10, 4000.0)
