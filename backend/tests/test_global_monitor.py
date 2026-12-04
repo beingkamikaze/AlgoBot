@@ -183,3 +183,39 @@ def test_the_agent_s_wrong_if_price_is_checked_on_5_minute_closes():
     hi = monitor.Setup(**{**s.__dict__, "wrong_if_level": 4010.0, "stop": 3990.0})   # every close since entry is below it
     br = monitor.analyze(hi, b["1m"], b["5m"], b["15m"], NOW)
     assert not check(br, "thesis")["ok"] and "broken" in check(br, "thesis")["detail"]
+
+
+# ---------------------------------------------------------------- the agent suggests the other way (4 Dec 2026)
+
+def _idea(d, side, at, state="expired", ref=4003.0):
+    d.insert("global_agent_ideas", {"id": f"i-{side}-{at.minute}-{state}", "kind": "trade", "symbol": "XAUUSD", "side": side,
+                                    "state": state, "created_at": at.isoformat(), "ref_price": ref,
+                                    "proposal": {"why": ["The 5-minute trend has turned down."]}})
+
+
+def test_an_agent_idea_the_other_way_warns_once_without_changing_the_health(fdb, monkeypatch):
+    got = []
+    monkeypatch.setattr(monitor, "listeners", [lambda uid, al: got.append(al)])
+    bars = tuple(market(NOW)[k] for k in ("1m", "5m", "15m"))
+    first = monitor.analyze_trade("u1", "t1", NOW, bars=bars)
+    assert check(first, "opposite")["ok"] and first["alerts"] == []
+    _idea(fdb, "buy", NOW - dt.timedelta(minutes=3))                       # same way: not a warning
+    _idea(fdb, "sell", NOW - dt.timedelta(minutes=2), state="vetoed")       # turned down by the checks: not a warning
+    assert check(monitor.analyze_trade("u1", "t1", NOW, bars=bars), "opposite")["ok"]
+    _idea(fdb, "sell", NOW - dt.timedelta(minutes=1))
+    a = monitor.analyze_trade("u1", "t1", NOW, bars=bars)
+    c = check(a, "opposite")
+    assert not c["ok"] and "suggested a SELL at 4,003.00" in c["detail"] and "trend has turned down" in c["detail"]
+    assert a["health"] == first["health"]                                  # a warning, not a verdict on the trade
+    assert [x["title"] for x in got] == ["XAUUSD buy: the agent now suggests the other way"]
+    monitor.analyze_trade("u1", "t1", NOW, bars=bars)
+    assert len(got) == 1                                                    # once per idea
+
+
+def test_an_old_opposite_idea_is_not_alerted_again_after_a_restart(fdb, monkeypatch):
+    got = []
+    monkeypatch.setattr(monitor, "listeners", [lambda uid, al: got.append(al)])
+    _idea(fdb, "sell", LONDON + dt.timedelta(minutes=20))
+    later = NOW + dt.timedelta(minutes=30)                                  # the idea is 40 minutes old when first read
+    a = monitor.analyze_trade("u1", "t1", later, bars=tuple(market(NOW)[k] for k in ("1m", "5m", "15m")))
+    assert not check(a, "opposite")["ok"] and got == []                     # shown on the page, not sent again

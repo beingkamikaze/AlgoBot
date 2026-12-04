@@ -164,8 +164,30 @@ def key_levels(lv: dict, price: float) -> list[dict]:
             + [{"price": round(x, 2), "label": n, "kind": "resistance"} for x, n in above])
 
 
+OPPOSITE_ALERT_MINUTES = 15      # an opposite idea is alerted while it is this fresh (a restart does not repeat old ones)
+
+
+def _opposite_check(s: Setup, ideas: list[dict]) -> dict:
+    """4 Dec 2026, the user's request: the gold agent now suggests the other direction while this trade is open. A warning
+    only: nothing is closed or blocked (holding both would be a hedge; a second position is over the one-position limit)."""
+    other = "sell" if s.side == "buy" else "buy"
+    name = f"The agent is not suggesting a {other} now"
+    if not ideas:
+        return {"key": "opposite", "name": name, "ok": True, "severity": "medium",
+                "detail": f"no gold agent {other} idea since this trade opened"}
+    i = ideas[-1]
+    at = dt.datetime.fromisoformat(i["created_at"]).astimezone(IST).strftime("%H:%M")
+    why = ((i.get("proposal") or {}).get("why") or [""])[0]
+    more = f" ({len(ideas)} since entry)" if len(ideas) > 1 else ""
+    return {"key": "opposite", "name": name, "ok": False, "severity": "medium",
+            "detail": f"at {at} IST the agent suggested a {other.upper()} at {float(i['ref_price']):,.2f}{more}"
+                      + (f": {why.rstrip('.')}" if why else "")
+                      + ". Your trade is unchanged: its stop still protects it, and its own 'wrong if' says whether it failed.",
+            "idea_id": i["id"], "idea_at": i["created_at"]}
+
+
 def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.datetime,
-            quote: tuple[float, float] | None = None) -> dict:
+            quote: tuple[float, float] | None = None, opposite: list[dict] | None = None) -> dict:
     """Pure: closed bars in, the read out. `quote` (price, unix time read) is a live price newer than the last bar: it is used for
     where the trade is now and how old the price is; every check that reads bars still reads closed bars."""
     m1 = [b for b in m1 if b.complete and b.t + 60 <= now.timestamp()]
@@ -191,6 +213,8 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
     th = _thesis(s, c5, lv, m1, now) or _agent_thesis(s, m5)
     if th:
         checks.append(th)
+    if opposite is not None:
+        checks.append(_opposite_check(s, opposite))
     closes5 = np.array([b.c for b in m5])
     ema20 = float(ind.ema(closes5, 20)[-1]) if len(m5) >= 20 else float("nan")
     if not math.isnan(ema20):
@@ -266,7 +290,8 @@ def analyze(s: Setup, m1: list[Bar], m5: list[Bar], m15: list[Bar], now: dt.date
 
     for c in checks:
         c["ok"] = bool(c["ok"])
-    failing = [c for c in checks if not c["ok"]]
+    # the opposite-idea warning has its own alert and does not move the health (it is the agent's view, not the trade's)
+    failing = [c for c in checks if not c["ok"] and c["key"] != "opposite"]
     worst_sev = max((SEVERITY[c["severity"]] for c in failing), default=0)
     thesis_failed = any(c["key"] == "thesis" for c in failing)
     if (thesis_failed and (r_now or 0) < 0) or (r_now is not None and r_now <= -0.8):
@@ -337,7 +362,14 @@ def _alerts(trade: dict, a: dict, now: dt.datetime) -> list[dict]:
         new = []
         for c in a.get("checks", []):
             was = st["checks"].get(c["key"])
-            if was is True and not c["ok"] and c["severity"] in ("high", "medium"):
+            if c["key"] == "opposite":
+                if not c["ok"] and c["idea_id"] not in st.setdefault("opposite_seen", set()):
+                    st["opposite_seen"].add(c["idea_id"])
+                    fresh = now - dt.datetime.fromisoformat(c["idea_at"]) <= dt.timedelta(minutes=OPPOSITE_ALERT_MINUTES)
+                    if fresh:
+                        new.append({"level": "medium", "title": f"{label}: the agent now suggests the other way",
+                                    "detail": c["detail"]})
+            elif was is True and not c["ok"] and c["severity"] in ("high", "medium"):
                 new.append({"level": "high" if c["severity"] == "high" else "medium",
                             "title": f"{label}: {c['name'].lower()} failed", "detail": c["detail"]})
             st["checks"][c["key"]] = c["ok"]
@@ -363,6 +395,18 @@ def _alerts(trade: dict, a: dict, now: dt.datetime) -> list[dict]:
     return history
 
 
+def _opposite_ideas(t: dict) -> list[dict] | None:
+    """Gold agent trade ideas the other way that passed the checks since this trade opened, oldest first."""
+    other = "sell" if t["side"] == "buy" else "buy"
+    try:
+        rows = db().select("global_agent_ideas", {"kind": eq("trade"), "side": eq(other), "created_at": f"gte.{t['entry_ts']}"},
+                           order="created_at", columns="id,created_at,state,side,ref_price,proposal,symbol")
+    except Exception as e:  # noqa: BLE001 - the other checks stand
+        log.warning("opposite ideas not read: %s", e)
+        return None
+    return [i for i in rows if i["state"] != "vetoed" and i.get("symbol", t["symbol"]) == t["symbol"]]
+
+
 def analyze_trade(user_id: str, trade_id: str, now: dt.datetime | None = None, bars=None) -> dict:
     now = now or dt.datetime.now(dt.timezone.utc)
     rows = db().select("global_trades", {"id": eq(trade_id), "user_id": eq(user_id)})
@@ -376,7 +420,7 @@ def analyze_trade(user_id: str, trade_id: str, now: dt.datetime | None = None, b
         try:
             m1, m5, m15 = bars or _bars(t["price_source"])
             q = feed.watch_quote(t["symbol"]) if t["price_source"] == "spot" and bars is None else None
-            a = analyze(s, m1, m5, m15, now, (q.price, q.at) if q else None)
+            a = analyze(s, m1, m5, m15, now, (q.price, q.at) if q else None, opposite=_opposite_ideas(t))
         except Exception as e:  # noqa: BLE001 - the page says why
             a = {"health": "no data", "headline": f"No live bars for XAUUSD: {e}", "checks": [], "sr": []}
     out = {
